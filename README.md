@@ -96,7 +96,8 @@ checks the following in order:
 
 The map popup reports the number of matching incidents; the scrollable panel
 below the map shows up to three reports at a time, including the report
-timestamp and start/end times only when the narrative states them explicitly.
+timestamp converted to Florida Eastern time, with EST or EDT shown according
+to the report date. Narrative start/end times are not displayed.
 Each visible report is fully expanded. Facility filters and the reset button
 are grouped with the incident controls above the map; selecting all years
 hides the year selector. Clicking a county-cluster bar filters the map to that

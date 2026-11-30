@@ -292,8 +292,9 @@
     <header class="top">
       <h1>Florida Wastewater Infrastructure & Flood Impact Explorer</h1>
       <p>
-        Facilities load first. Select a year or range to load pollution records
-        and analyze county patterns.
+        Explore Florida wastewater facilities and their reported pollution
+        incidents. Filter by incident type, year, county, facility status, and
+        facility type. Click a facility marker to view its incident details.
       </p>
     </header>
     <main class="wrap">
@@ -301,22 +302,18 @@
         <div class="card">
           <div class="muted">Facilities loaded</div>
           <div id="kFacilities" class="metric">—</div>
-          <small class="muted">Local FDEP WAFR GeoJSON</small>
         </div>
         <div class="card">
           <div class="muted">Active facilities</div>
           <div id="kActive" class="metric">—</div>
-          <small class="muted">Based on source status</small>
         </div>
         <div class="card">
           <div class="muted">Incidents loaded</div>
           <div id="kIncidents" class="metric">0</div>
-          <small class="muted">Selected time period</small>
         </div>
         <div class="card">
           <div class="muted">Incident-linked facilities</div>
           <div id="kLinked" class="metric">0</div>
-          <small class="muted">Name or location match</small>
         </div>
       </div>
       <div class="layout">
@@ -329,7 +326,7 @@
                 class="dot"
                 style="background: #d94a38"
               ></span
-              >Facility matched to selected incident period
+              >Matched facility
             </div>
           </div>
           <div class="incident-toolbar" aria-label="Incident period controls">
@@ -400,16 +397,15 @@
               </ul>
               <p>
                 Each record currently receives one text-derived primary type,
-                using ordered keyword rules (first match wins). Specific types
-                are exclusive; broader filters intentionally include their
-                component types, and All includes every type. This describes
-                the assigned labels, not whether real-world events overlap.
-                For example, a report mentioning both a hurricane and sewer
-                overflow gets the first matching type and may not appear under
-                Wastewater-specific. Multiple validated labels would better
-                represent overlapping events, but the current dataset does
-                not provide them, so this dashboard does not infer extra
-                labels.
+                using ordered keyword rules (first match wins). Therefore the
+                stored types and current filters are mutually exclusive, but
+                that does not prove real-world events have no overlap. For
+                example, a report mentioning both a hurricane and sewer
+                overflow is labeled by the first matching rule and may not
+                appear under Wastewater-specific. Multiple labels would better
+                represent overlapping events, but the current dataset does not
+                provide validated multi-label classifications; this dashboard
+                does not infer extra labels.
               </p>
             </details>
             <label
@@ -451,8 +447,7 @@
             <h3>Facility incident information</h3>
             <p class="muted">
               Click a facility marker to display its incident type, gallons
-              discharged, report date, and any start/end times explicitly
-              stated in the report.
+              discharged, and report date/time in Eastern time.
             </p>
           </div>
           <div class="facility-breakdown-grid">
@@ -498,10 +493,6 @@
           <div class="card">
             <b>Overall incidents</b>
             <div class="chart"><canvas id="yearChart"></canvas></div>
-            <small class="muted"
-              >All available years are preloaded; this chart does not change
-              with the selected period.</small
-            >
           </div>
           <div class="card">
             <b>County clusters</b>
@@ -538,9 +529,11 @@
         </div>
       </div>
       <div class="foot">
-        Map tiles © OpenStreetMap contributors. The map is locked to Florida.
-        Pollution records cover the selected period. These are public notices,
-        not proof of flooding or causation.
+        <p>
+          Data sources: Florida Department of Environmental Protection (FDEP)
+          Wastewater Facility Registry (WAFR) GeoJSON and FDEP Pollution
+          Incident Reports. This dashboard is not an official FDEP product.
+        </p>
       </div>
     </main>
     <script>
@@ -1271,20 +1264,14 @@
           ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames]
               .map(esc)
               .join(", ")}.`
-          : "",
-          excludedMessage = analysis.excludedCount
-            ? `<div>Not included: ${analysis.excludedCount} counties (undefined incident rate or missing data).</div>`
-            : "",
-          unmatchedNotice = unmatchedMessage
-            ? `<div>${unmatchedMessage.trim()}</div>`
-            : "";
+          : "";
         $("clusterSummary").innerHTML = analysis.valid
           ? `<div>Counties analyzed: ${analysis.eligibleCount} of ${stats.length}. Clusters compare reported incident counts, facility counts, and incidents per facility.</div>${summaries
               .map(
                 (summary) =>
                   `<div class="cluster-overview"><strong>Average per county:</strong> ${summary.average.incidents.toFixed(2)} incidents; ${summary.average.facilities.toFixed(2)} facilities; ${summary.average.rate.toFixed(3)} incidents per facility.</div>`,
               )
-              .join("")}${excludedMessage}${unmatchedNotice}`
+              .join("")}<div>Not included: ${analysis.excludedCount} counties (undefined incident rate or missing data).${unmatchedMessage}</div>`
           : `County clustering is unavailable: ${esc(analysis.message)} ${analysis.eligibleCount} eligible counties; ${analysis.excludedCount} excluded.${unmatchedMessage}`;
         if (undatedIncidentCount)
           $("clusterSummary").innerHTML += `<div>Source records excluded from year-filtered analysis because their report date is missing or invalid: ${undatedIncidentCount}.</div>`;
@@ -1313,47 +1300,15 @@
           return "Not reported";
         const date = new Date(Number(value));
         if (!Number.isFinite(date.getTime())) return "Not reported";
-        return `${new Intl.DateTimeFormat(undefined, {
-          dateStyle: "medium",
-          timeStyle: "short",
-          timeZone: "UTC",
-        }).format(date)} UTC`;
-      }
-      function incidentTimeBounds(report) {
-        const text = String(report || ""),
-          datePattern = String.raw`(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?(?:[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})`,
-          timePattern = String.raw`(?:\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?))`,
-          dateTimePattern = String.raw`(?:(?:on\s+)?(${datePattern})\s*(?:at\s+)?)?(?:at\s+)?(?:approximately\s+|around\s+|about\s+)?(${timePattern})`,
-          range = new RegExp(
-            String.raw`\bfrom\s+${dateTimePattern}\s+(?:until|to|through)\s+${dateTimePattern}`,
-            "i",
-          ).exec(text),
-          format = (date, time) => {
-            const cleanTime = String(time || "").replace(/[.,;!?]+$/, "");
-            return [date, cleanTime].filter(Boolean).join(" at ") ||
-              "Not explicitly stated in report";
-          };
-        if (range)
-          return {
-            start: format(range[1], range[2]),
-            end: format(range[3], range[4]),
-          };
-        const start = new RegExp(
-            String.raw`\b(?:started|began|commenced|start(?:ed)?(?:\s+time)?)\s*(?:[:=-]\s*)?${dateTimePattern}`,
-            "i",
-          ).exec(text),
-          end = new RegExp(
-            String.raw`\b(?:ceased|stopped|ended|concluded|terminated|until|through)\s*(?:[:=-]\s*)?${dateTimePattern}`,
-            "i",
-          ).exec(text);
-        return {
-          start: start
-            ? format(start[1], start[2])
-            : "Not explicitly stated in report",
-          end: end
-            ? format(end[1], end[2])
-            : "Not explicitly stated in report",
-        };
+        return new Intl.DateTimeFormat(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "America/New_York",
+          timeZoneName: "short",
+        }).format(date);
       }
       function fitIncidentList(list) {
         const firstThree = [...list.querySelectorAll(".incident-record")].slice(
@@ -1405,15 +1360,13 @@
                 g === ""
                   ? "Not reported"
                   : `${Number(g).toLocaleString()} gallons`,
-              report = pick(incident, ["INCIDENT_REPORT"]),
-              times = incidentTimeBounds(report);
-            return `<article class="incident-record"><strong>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</strong><div class="incident-meta"><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Not classified")} · <b>Gallons:</b> ${esc(gallons)}</div><div class="incident-meta"><b>Report date/time (UTC):</b> ${esc(reportDateTime(pick(incident, ["DATE_TIME_OF_REPORT"])))}</div><div class="incident-meta"><b>Start time:</b> ${esc(times.start)} · <b>End time:</b> ${esc(times.end)}</div><p>${esc(report || "Report not available.")}</p></article>`;
+              report = pick(incident, ["INCIDENT_REPORT"]);
+            return `<article class="incident-record"><strong>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</strong><div class="incident-meta"><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Not classified")} · <b>Gallons:</b> ${esc(gallons)}</div><div class="incident-meta"><b>Report date/time (Eastern):</b> ${esc(reportDateTime(pick(incident, ["DATE_TIME_OF_REPORT"])))}</div><p>${esc(report || "Report not available.")}</p></article>`;
           })
           .join("");
         $("incidentDetails").innerHTML = `
           <h3>${esc(name)}</h3>
           <div class="muted">County: ${esc(county)} · Matched incidents: ${matches.length}</div>
-          <div class="incident-meta">Start/end times are shown only when explicitly stated in the report.</div>
           <div class="incident-record-list" aria-label="Facility incident reports">
             ${records || '<p class="muted">No incidents matched the selected period.</p>'}
           </div>
@@ -1427,8 +1380,7 @@
           <h3>Facility incident information</h3>
           <p class="muted">
             Click a facility marker to display its incident type, gallons
-            discharged, report date, and any explicitly reported start/end
-            times.
+            discharged, and report date/time in Eastern time.
           </p>
         `;
       }
