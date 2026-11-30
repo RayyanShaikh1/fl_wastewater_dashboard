@@ -90,6 +90,10 @@
       .incident-details {
         margin: 14px;
       }
+      .incident-record-list {
+        overflow-y: auto;
+        padding-right: 6px;
+      }
       .incident-details h3 {
         margin: 0 0 8px;
         color: var(--navy);
@@ -103,6 +107,57 @@
       .incident-record p {
         margin: 6px 0 0;
         white-space: pre-wrap;
+      }
+      .incident-meta {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cluster-key {
+        display: grid;
+        gap: 5px;
+        margin-top: 8px;
+        font-size: 12px;
+      }
+      .cluster-key-row {
+        display: grid;
+        grid-template-columns: 22px 1fr;
+        gap: 6px;
+      }
+      .cluster-members {
+        margin-top: 8px;
+        padding: 8px;
+        border-radius: 6px;
+        background: #f8fafb;
+        font-size: 12px;
+      }
+      .cluster-overview {
+        padding: 7px 0;
+        border-top: 1px solid #edf1f3;
+        font-size: 12px;
+      }
+      .analysis-bottom-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        margin-top: 14px;
+      }
+      .facility-breakdown-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin: 14px;
+      }
+      .facility-breakdown-grid .chart {
+        height: 170px;
+      }
+      .county-profile-title {
+        margin: 8px 0 0;
+        color: var(--navy);
+      }
+      .error-status {
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: #fff0ef;
+        color: #8a241b;
       }
       .controls {
         display: flex;
@@ -124,11 +179,21 @@
         gap: 8px;
         flex-wrap: wrap;
         align-items: end;
-        margin: 14px;
-        padding: 12px;
-        border: 1px solid #dce4ea;
-        border-radius: 8px;
-        background: #fbfcfd;
+      }
+      .scope-help {
+        flex-basis: 100%;
+        font-size: 12px;
+      }
+      .scope-help summary {
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .scope-help ul {
+        margin: 6px 0;
+        padding-left: 20px;
+      }
+      .scope-help li {
+        margin: 3px 0;
       }
       .controls label {
         font-size: 12px;
@@ -150,14 +215,6 @@
         display: grid;
         gap: 14px;
         align-content: start;
-      }
-      .status {
-        font-size: 12px;
-        padding: 8px 10px;
-        border-radius: 6px;
-        background: #edf5f8;
-        color: #23465b;
-        margin-top: 8px;
       }
       .btn {
         cursor: pointer;
@@ -225,6 +282,9 @@
         .top {
           padding: 16px;
         }
+        .facility-breakdown-grid {
+          grid-template-columns: 1fr;
+        }
       }
     </style>
   </head>
@@ -263,9 +323,6 @@
         <section class="card mapcard">
           <div class="maphead">
             <b>Florida facility map</b>
-            <div class="status" id="statusMsg">
-              Loading facilities first; incident records are not loaded yet.
-            </div>
             <div class="legend">
               <span class="dot" style="background: #808080"></span
               >Unmatched facility&nbsp;&nbsp;<span
@@ -292,9 +349,69 @@
                 <option value="Oil / chemical spill">Oil / chemical spill</option>
                 <option value="Heavy rainfall">Heavy rainfall</option>
                 <option value="Storm surge">Storm surge</option>
-                <option value="unclassified">Unclassified</option>
               </select></label
             >
+            <details class="scope-help">
+              <summary>Incident scope definitions and overlap</summary>
+              <ul>
+                <li>
+                  <strong>All reported incidents:</strong> every report in the
+                  selected period, regardless of type.
+                </li>
+                <li>
+                  <strong>Wastewater-specific:</strong> reports whose primary
+                  text-derived type is Sewer overflow or Wastewater spill.
+                </li>
+                <li>
+                  <strong>Flood-related:</strong> an umbrella for the primary
+                  types Hurricane / tropical storm, Flooding, Storm surge, and
+                  Heavy rainfall. <strong>Flooding</strong> is only one of
+                  those types; its label is triggered by flood, inundation, or
+                  stormwater wording.
+                </li>
+                <li>
+                  <strong>Sewer overflow:</strong> sewer, sewage, wastewater,
+                  or manhole overflow wording, including SSO.
+                </li>
+                <li>
+                  <strong>Hurricane / tropical storm:</strong> mentions of a
+                  hurricane, tropical storm, or tropical depression.
+                </li>
+                <li>
+                  <strong>Wastewater spill:</strong> wastewater or sewage spill
+                  or discharge wording.
+                </li>
+                <li>
+                  <strong>Oil / chemical spill:</strong> oil spill, chemical
+                  spill, fuel spill, gasoline, diesel, or hydraulic wording.
+                </li>
+                <li>
+                  <strong>Heavy rainfall:</strong> heavy rain, downpour, or
+                  extreme precipitation wording.
+                </li>
+                <li>
+                  <strong>Storm surge:</strong> explicit storm-surge wording.
+                </li>
+                <li>
+                  <strong>Other:</strong> the classifier's fallback when none
+                  of its specific text rules match; it does not mean
+                  unimportant or unknown.
+                </li>
+              </ul>
+              <p>
+                Each record currently receives one text-derived primary type,
+                using ordered keyword rules (first match wins). Specific types
+                are exclusive; broader filters intentionally include their
+                component types, and All includes every type. This describes
+                the assigned labels, not whether real-world events overlap.
+                For example, a report mentioning both a hurricane and sewer
+                overflow gets the first matching type and may not appear under
+                Wastewater-specific. Multiple validated labels would better
+                represent overlapping events, but the current dataset does
+                not provide them, so this dashboard does not infer extra
+                labels.
+              </p>
+            </details>
             <label
               >Incident period<br /><select id="periodMode">
                 <option value="year">Single year</option>
@@ -306,35 +423,59 @@
             ><label id="endYearLabel" hidden
               >End year<br /><select id="endYearFilter"></select
             ></label>
+            <div class="below-map-controls" aria-label="Map filters">
+              <label
+                >Facility status<br /><select id="statusFilter">
+                  <option value="all">All available statuses</option>
+                </select></label
+              ><label
+                >Facility type<br /><select id="typeFilter">
+                  <option value="all">All types</option>
+                </select></label
+              ><label
+                >Incidents<br /><select id="incidentFilter">
+                  <option value="all">All facilities</option>
+                  <option value="yes">Only incident-linked</option>
+                  <option value="no">No matched incident</option>
+                </select></label
+              ><label
+                >Search facility<br /><input
+                  id="search"
+                  placeholder="Name or ID" /></label
+              ><button class="btn" id="reset">Reset</button>
+            </div>
+            <div id="statusMsg" class="error-status" hidden role="alert"></div>
           </div>
           <div id="map"></div>
-          <div class="below-map-controls" aria-label="Map filters">
-            <label
-              >Facility status<br /><select id="statusFilter">
-                <option value="all">All available statuses</option>
-              </select></label
-            ><label
-              >Facility type<br /><select id="typeFilter">
-                <option value="all">All types</option>
-              </select></label
-            ><label
-              >Incidents<br /><select id="incidentFilter">
-                <option value="all">All facilities</option>
-                <option value="yes">Only incident-linked</option>
-                <option value="no">No matched incident</option>
-              </select></label
-            ><label
-              >Search facility<br /><input
-                id="search"
-                placeholder="Name or ID" /></label
-            ><button class="btn" id="reset">Reset</button>
-          </div>
           <div class="card incident-details" id="incidentDetails">
             <h3>Facility incident information</h3>
             <p class="muted">
               Click a facility marker to display its incident type, gallons
-              discharged, and report.
+              discharged, report date, and any start/end times explicitly
+              stated in the report.
             </p>
+          </div>
+          <div class="facility-breakdown-grid">
+            <div class="card">
+              <b>Facilities by status</b>
+              <div class="chart"><canvas id="statusChart"></canvas></div>
+              <small class="muted"
+                >A = active, X = inactive, T = temporary, U = unknown, C =
+                closed.</small
+              >
+            </div>
+            <div class="card">
+              <b>Facility type key</b>
+              <div class="chart"><canvas id="typeChart"></canvas></div>
+              <p class="muted">
+                CBP = Combined/centralized basin; DW = domestic wastewater; IW =
+                industrial wastewater; AFO = animal feeding operation; RAF =
+                reclaimed-water facility; UIC = underground injection control;
+                RES = reuse; PET = petroleum-related; CFO = concentrated
+                feeding operation; ISW = industrial solid waste; REU =
+                reuse-related. Labels come from FDEP.
+              </p>
+            </div>
           </div>
         </section>
         <aside class="side">
@@ -364,7 +505,20 @@
           </div>
           <div class="card">
             <b>County clusters</b>
-            <div class="chart"><canvas id="clusterChart"></canvas></div>
+            <div class="chart">
+              <canvas
+                id="clusterChart"
+                aria-label="Select a cluster column to show its counties on the map"
+              ></canvas>
+            </div>
+            <div id="clusterKey" class="cluster-key muted"></div>
+            <div
+              id="clusterMapNote"
+              class="cluster-members muted"
+              aria-live="polite"
+            >
+              Click a cluster column to show its counties on the map.
+            </div>
             <div id="clusterSummary" class="muted analysis-summary"></div>
             <div
               id="silhouetteSummary"
@@ -372,34 +526,16 @@
               role="status"
             ></div>
           </div>
-          <div class="card">
-            <b>Facilities by status</b>
-            <div class="chart"><canvas id="statusChart"></canvas></div>
-            <small class="muted"
-              >A = active, X = inactive, T = temporary, U = unknown, C =
-              closed.</small
-            >
-          </div>
-          <div class="card">
-            <b>Facility type key</b>
-            <p class="muted">
-              CBP = Combined/centralized basin; DW = domestic wastewater; IW =
-              industrial wastewater; AFO = animal feeding operation; RAF =
-              reclaimed-water facility; UIC = underground injection control; RES
-              = reuse; PET = petroleum-related; CFO = concentrated feeding
-              operation; ISW = industrial solid waste; REU = reuse-related.
-              Labels come from FDEP.
-            </p>
-            <div class="chart"><canvas id="typeChart"></canvas></div>
-          </div>
         </aside>
       </div>
-      <div class="card" style="margin-top: 14px">
-        <b>Selected county interpretation</b>
-        <p id="countyInfo" class="muted">
-          Select an incident period, then click a county. The analysis reports
-          facilities, incidents, facility types, and an exploratory cluster.
-        </p>
+      <div class="analysis-bottom-grid">
+        <div class="card">
+          <b>Selected county interpretation</b>
+          <div id="countyInfo" class="muted">
+            Select an incident period, then click a county. The analysis reports
+            facilities, incidents, facility types, and an exploratory cluster.
+          </div>
+        </div>
       </div>
       <div class="foot">
         Map tiles © OpenStreetMap contributors. The map is locked to Florida.
@@ -428,6 +564,8 @@
         charts = {},
         incidentFiles = [],
         selectedCounty = "",
+        selectedCluster = null,
+        clusterCountyFilter = null,
         incidentIndex = { ids: new Map(), names: new Map(), cells: new Map() },
         yearSummary = [],
         countyNames = new Map(),
@@ -452,6 +590,11 @@
         CLUSTER_LABEL_THRESHOLD = 0.25,
         KMEANS_SEED = 20261130;
       const $ = (id) => document.getElementById(id);
+      function showError(message) {
+        const status = $("statusMsg");
+        status.textContent = message;
+        status.hidden = false;
+      }
       function pick(o, terms) {
         const keys = Object.keys(o || {});
         for (const t of terms) {
@@ -565,7 +708,7 @@
           });
         return [...unique.values()];
       }
-      function chart(id, labels, data, label) {
+      function chart(id, labels, data, label, onSelect) {
         if (charts[id]) charts[id].destroy();
         charts[id] = new Chart($(id), {
           type: "bar",
@@ -580,6 +723,10 @@
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
             scales: { y: { beginAtZero: true } },
+            onClick: (event, elements) => {
+              if (onSelect && elements.length)
+                onSelect(elements[0].index);
+            },
           },
         });
       }
@@ -637,7 +784,6 @@
           const type = String(pick(attrs(incident), ["incident_type"]));
           if (scope === "wastewater") return WASTEWATER_TYPES.has(type);
           if (scope === "flood") return FLOOD_RELATED_TYPES.has(type);
-          if (scope === "unclassified") return !type;
           return scope === "all" || type === scope;
         });
         rebuildIncidentIndex();
@@ -1064,6 +1210,14 @@
           summaryByCluster = new Map(
             summaries.map((summary) => [summary.cluster, summary]),
           );
+        clusterCountyFilter =
+          selectedCluster === null
+            ? null
+            : new Set(
+                stats
+                  .filter((stat) => stat.cluster === selectedCluster)
+                  .map((stat) => stat.county),
+              );
         $("countyList").innerHTML = ordered
           .map(
             (s) =>
@@ -1074,6 +1228,8 @@
           (b) =>
             (b.onclick = () => {
               selectedCounty = b.dataset.county;
+              selectedCluster = null;
+              clusterCountyFilter = null;
               updateAnalysis();
               render();
             }),
@@ -1087,75 +1243,192 @@
         );
         chart(
           "clusterChart",
-          summaries.map(
-            (summary) => `Cluster ${summary.cluster}: ${summary.label}`,
-          ),
+          summaries.map((summary) => String(summary.cluster)),
           summaries.map((summary) => summary.count),
           "Counties",
+          (index) => {
+            selectedCluster = index + 1;
+            selectedCounty = "";
+            updateAnalysis();
+            render();
+          },
         );
-        $("clusterSummary").textContent = analysis.valid
-          ?           `Counties included in K-means: ${analysis.eligibleCount} of ${stats.length}. K = 3; z-score standardized features; ${KMEANS_INITIALIZATIONS} seeded K-means++ starts; converged in ${analysis.iterations} iterations (best inertia ${analysis.inertia.toFixed(3)}). Labels use +/- ${CLUSTER_LABEL_THRESHOLD} SD around the overall mean for each feature.\n${summaries
+        $("clusterKey").innerHTML = analysis.valid
+          ? summaries
               .map(
                 (summary) =>
-                  `Cluster ${summary.cluster} — ${summary.count} counties: ${summary.label}.\n  Average per county: ${summary.average.incidents.toFixed(2)} incidents; ${summary.average.facilities.toFixed(2)} facilities; ${summary.average.rate.toFixed(3)} incidents per facility.`,
+                  `<div class="cluster-key-row"><strong>${summary.cluster}</strong><span>${summary.count} counties — ${esc(summary.label)}</span></div>`,
               )
-              .join("\n")}\nExcluded from clustering (undefined incident rate or missing features): ${analysis.excludedCount}.${unmatchedAffectedCountyNames.size ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames].join(", ")}.` : ""}`
-          : `County clustering is unavailable: ${analysis.message} ${analysis.eligibleCount} eligible counties; ${analysis.excludedCount} excluded.${unmatchedAffectedCountyNames.size ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames].join(", ")}.` : ""}`;
+              .join("")
+          : "";
+        $("clusterMapNote").textContent =
+          selectedCluster === null
+            ? "Click a cluster column to show its counties on the map."
+            : clusterCountyFilter.size
+              ? `Showing the ${clusterCountyFilter.size} counties in Cluster ${selectedCluster} on the map. Use Reset to clear.`
+              : `No counties are assigned to Cluster ${selectedCluster} for the selected period.`;
+        const unmatchedMessage = unmatchedAffectedCountyNames.size
+          ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames]
+              .map(esc)
+              .join(", ")}.`
+          : "",
+          excludedMessage = analysis.excludedCount
+            ? `<div>Not included: ${analysis.excludedCount} counties (undefined incident rate or missing data).</div>`
+            : "",
+          unmatchedNotice = unmatchedMessage
+            ? `<div>${unmatchedMessage.trim()}</div>`
+            : "";
+        $("clusterSummary").innerHTML = analysis.valid
+          ? `<div>Counties analyzed: ${analysis.eligibleCount} of ${stats.length}. Clusters compare reported incident counts, facility counts, and incidents per facility.</div>${summaries
+              .map(
+                (summary) =>
+                  `<div class="cluster-overview"><strong>Average per county:</strong> ${summary.average.incidents.toFixed(2)} incidents; ${summary.average.facilities.toFixed(2)} facilities; ${summary.average.rate.toFixed(3)} incidents per facility.</div>`,
+              )
+              .join("")}${excludedMessage}${unmatchedNotice}`
+          : `County clustering is unavailable: ${esc(analysis.message)} ${analysis.eligibleCount} eligible counties; ${analysis.excludedCount} excluded.${unmatchedMessage}`;
         if (undatedIncidentCount)
-          $("clusterSummary").textContent += `\nSource records excluded from year-filtered analysis because their report date is missing or invalid: ${undatedIncidentCount}.`;
+          $("clusterSummary").innerHTML += `<div>Source records excluded from year-filtered analysis because their report date is missing or invalid: ${undatedIncidentCount}.</div>`;
         $("silhouetteSummary").textContent =
           analysis.valid && Number.isFinite(analysis.silhouette)
             ? `Average silhouette coefficient: ${analysis.silhouette.toFixed(3)}. Values near 1 indicate compact, well-separated groups; values near 0 indicate overlap; negative values may indicate poor assignment. This is exploratory validation, not evidence of causation or predictive accuracy.`
             : "Silhouette score unavailable because the eligible data cannot support a valid multi-cluster comparison.";
         const s = stats.find((x) => x.county === selectedCounty);
         const clusterSummary = s && summaryByCluster.get(s.cluster);
-        $("countyInfo").textContent = s
-          ? `${s.county}: ${s.incidents} incidents; ${s.facilities} facilities; incident rate: ${
-              Number.isFinite(s.rate)
-                ? `${s.rate.toFixed(3)} incidents per facility`
-                : "not available (zero facilities)"
-            }. ${
+        $("countyInfo").innerHTML = s
+          ? `<h3 class="county-profile-title">${esc(s.county)}</h3><div class="cluster-overview"><strong>Incident count:</strong> ${s.incidents}</div><div class="cluster-overview"><strong>Facility count:</strong> ${s.facilities}</div><div class="cluster-overview"><strong>Incidents per facility:</strong> ${Number.isFinite(s.rate) ? s.rate.toFixed(3) : "Not available (zero facilities)"}</div><div class="cluster-overview"><strong>Assigned cluster:</strong> ${clusterSummary ? `Cluster ${s.cluster} — ${esc(clusterSummary.label)}` : "No assignment (incident rate is undefined or clustering is unavailable)"}</div><div class="cluster-overview"><strong>Cluster average characteristics:</strong> ${
               clusterSummary
-                ? `Cluster ${s.cluster}: ${clusterSummary.label}. Cluster averages (${clusterSummary.count} counties): ${clusterSummary.average.incidents.toFixed(2)} incidents, ${clusterSummary.average.facilities.toFixed(2)} facilities, ${clusterSummary.average.rate.toFixed(3)} incidents per facility.`
-                : "No cluster assignment (incident rate is undefined or clustering is unavailable)."
-            } Facility types: ${
+                ? `${clusterSummary.average.incidents.toFixed(2)} incidents, ${clusterSummary.average.facilities.toFixed(2)} facilities, and ${clusterSummary.average.rate.toFixed(3)} incidents per facility (${clusterSummary.count} counties)`
+                : "Not available"
+            }</div><div class="cluster-overview"><strong>Facility types:</strong> ${
               Object.entries(s.types)
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 4)
-                .map((x) => `${x[0]} (${x[1]})`)
-                .join(", ") || "not available"
-            }.`
+                .map((x) => `${esc(x[0])} (${x[1]})`)
+                .join(", ") || "Not available"
+            }</div>`
           : "Select a county from the list to inspect its profile.";
       }
+      function reportDateTime(value) {
+        if (value === "" || value === null || value === undefined)
+          return "Not reported";
+        const date = new Date(Number(value));
+        if (!Number.isFinite(date.getTime())) return "Not reported";
+        return `${new Intl.DateTimeFormat(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "UTC",
+        }).format(date)} UTC`;
+      }
+      function incidentTimeBounds(report) {
+        const text = String(report || ""),
+          datePattern = String.raw`(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?(?:[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})`,
+          timePattern = String.raw`(?:\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?))`,
+          dateTimePattern = String.raw`(?:(?:on\s+)?(${datePattern})\s*(?:at\s+)?)?(?:at\s+)?(?:approximately\s+|around\s+|about\s+)?(${timePattern})`,
+          range = new RegExp(
+            String.raw`\bfrom\s+${dateTimePattern}\s+(?:until|to|through)\s+${dateTimePattern}`,
+            "i",
+          ).exec(text),
+          format = (date, time) => {
+            const cleanTime = String(time || "").replace(/[.,;!?]+$/, "");
+            return [date, cleanTime].filter(Boolean).join(" at ") ||
+              "Not explicitly stated in report";
+          };
+        if (range)
+          return {
+            start: format(range[1], range[2]),
+            end: format(range[3], range[4]),
+          };
+        const start = new RegExp(
+            String.raw`\b(?:started|began|commenced|start(?:ed)?(?:\s+time)?)\s*(?:[:=-]\s*)?${dateTimePattern}`,
+            "i",
+          ).exec(text),
+          end = new RegExp(
+            String.raw`\b(?:ceased|stopped|ended|concluded|terminated|until|through)\s*(?:[:=-]\s*)?${dateTimePattern}`,
+            "i",
+          ).exec(text);
+        return {
+          start: start
+            ? format(start[1], start[2])
+            : "Not explicitly stated in report",
+          end: end
+            ? format(end[1], end[2])
+            : "Not explicitly stated in report",
+        };
+      }
+      function fitIncidentList(list) {
+        const firstThree = [...list.querySelectorAll(".incident-record")].slice(
+          0,
+          3,
+        );
+        if (!firstThree.length) {
+          list.style.maxHeight = "";
+          return;
+        }
+        const previousScrollTop = list.scrollTop,
+          last = firstThree[firstThree.length - 1];
+        list.scrollTop = 0;
+        list.style.maxHeight = `${Math.ceil(
+          last.getBoundingClientRect().bottom -
+            list.getBoundingClientRect().top,
+        ) + 2}px`;
+        list.style.maxHeight = `${Math.ceil(
+          last.getBoundingClientRect().bottom -
+            list.getBoundingClientRect().top,
+        ) + 2}px`;
+        list.scrollTop = Math.min(
+          previousScrollTop,
+          list.scrollHeight - list.clientHeight,
+        );
+      }
+      window.addEventListener("resize", () => {
+        const list = $("incidentDetails").querySelector(
+          ".incident-record-list",
+        );
+        if (list) fitIncidentList(list);
+      });
       function showIncidentDetails(facility, matches) {
         const a = attrs(facility);
         const name =
           pick(a, ["FACILITY_NAME", "NAME", "FACILITY"]) ||
           "Wastewater facility";
         const county = countyOf(facility);
-        const records = matches
+        const records = [...matches]
+          .sort(
+            (left, right) =>
+              Number(pick(attrs(right), ["DATE_TIME_OF_REPORT"])) -
+              Number(pick(attrs(left), ["DATE_TIME_OF_REPORT"])),
+          )
           .map((i) => {
             const incident = attrs(i),
               g = pick(incident, ["gallons_discharged"]),
               gallons =
                 g === ""
                   ? "Not reported"
-                  : `${Number(g).toLocaleString()} gallons`;
-            return `<div class="incident-record"><b>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</b><br><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Not classified")}<br><b>Gallons discharged:</b> ${esc(gallons)}<p>${esc(pick(incident, ["INCIDENT_REPORT"]) || "Report not available.")}</p></div>`;
+                  : `${Number(g).toLocaleString()} gallons`,
+              report = pick(incident, ["INCIDENT_REPORT"]),
+              times = incidentTimeBounds(report);
+            return `<article class="incident-record"><strong>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</strong><div class="incident-meta"><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Not classified")} · <b>Gallons:</b> ${esc(gallons)}</div><div class="incident-meta"><b>Report date/time (UTC):</b> ${esc(reportDateTime(pick(incident, ["DATE_TIME_OF_REPORT"])))}</div><div class="incident-meta"><b>Start time:</b> ${esc(times.start)} · <b>End time:</b> ${esc(times.end)}</div><p>${esc(report || "Report not available.")}</p></article>`;
           })
           .join("");
         $("incidentDetails").innerHTML = `
           <h3>${esc(name)}</h3>
           <div class="muted">County: ${esc(county)} · Matched incidents: ${matches.length}</div>
-          ${records || '<p class="muted">No incidents matched the selected period.</p>'}
+          <div class="incident-meta">Start/end times are shown only when explicitly stated in the report.</div>
+          <div class="incident-record-list" aria-label="Facility incident reports">
+            ${records || '<p class="muted">No incidents matched the selected period.</p>'}
+          </div>
         `;
+        fitIncidentList(
+          $("incidentDetails").querySelector(".incident-record-list"),
+        );
       }
       function clearIncidentDetails() {
         $("incidentDetails").innerHTML = `
           <h3>Facility incident information</h3>
           <p class="muted">
             Click a facility marker to display its incident type, gallons
-            discharged, and report.
+            discharged, report date, and any explicitly reported start/end
+            times.
           </p>
         `;
       }
@@ -1166,8 +1439,7 @@
           tf = $("typeFilter").value,
           ifilt = $("incidentFilter").value,
           q = $("search").value.toLowerCase();
-        let visible = 0,
-          linked = 0;
+        let linked = 0;
         facilities.forEach((f) => {
           const a = attrs(f),
             name = String(pick(a, ["FACILITY_NAME", "NAME", "FACILITY"])),
@@ -1184,13 +1456,13 @@
             (ifilt === "yes" && !match) ||
             (ifilt === "no" && match) ||
             (selectedCounty && county !== selectedCounty) ||
+            (clusterCountyFilter && !clusterCountyFilter.has(county)) ||
             (q &&
               !`${name} ${id} ${JSON.stringify(a)}`.toLowerCase().includes(q))
           )
             return;
           const [pLat, pLon] = coordinates(f);
           if (!Number.isFinite(pLat) || !Number.isFinite(pLon)) return;
-          visible++;
           const marker = L.circleMarker([pLat, pLon], {
             radius: match ? 6 : 4,
             color: match ? "#d94a38" : "#808080",
@@ -1211,8 +1483,6 @@
           .length.toLocaleString();
         $("kIncidents").textContent = incidents.length.toLocaleString();
         $("kLinked").textContent = linked.toLocaleString();
-        $("statusMsg").textContent =
-          `Showing ${visible.toLocaleString()} of ${facilities.length.toLocaleString()} facilities. Loaded ${periodIncidents.length.toLocaleString()} period records; ${incidents.length.toLocaleString()} match the selected incident scope.`;
       }
       async function loadIncidents() {
         const mode = $("periodMode").value,
@@ -1226,7 +1496,7 @@
               : mode === "range"
                 ? Number($("endYearFilter").value)
                 : start;
-        $("statusMsg").textContent = "Querying incident records";
+        $("statusMsg").hidden = true;
         const response = await fetch(
           `/api/incidents?start=${Math.min(start, end)}&end=${Math.max(start, end)}`,
         );
@@ -1295,11 +1565,8 @@
             .filter((p) => p.every(Number.isFinite));
           if (points.length) map.fitBounds(L.latLngBounds(points).pad(0.05));
           render();
-          $("statusMsg").textContent =
-            `Loaded ${facilities.length.toLocaleString()} facilities. Select a period to load incident records.`;
         } catch (e) {
-          $("statusMsg").textContent =
-            "Could not load facilities: " + e.message;
+          showError("Could not load facilities: " + e.message);
         }
       }
       async function init() {
@@ -1324,20 +1591,23 @@
           await loadData();
           await loadIncidents();
         } catch (e) {
-          $("statusMsg").textContent =
-            "Could not initialize dashboard: " + e.message;
+          showError("Could not initialize dashboard: " + e.message);
         }
       }
+      function updatePeriodControls() {
+        const mode = $("periodMode").value;
+        $("yearLabel").hidden = mode === "all";
+        $("endYearLabel").hidden = mode !== "range";
+      }
       $("periodMode").onchange = () => {
-        $("endYearLabel").hidden = $("periodMode").value !== "range";
-        loadIncidents().catch((e) => ($("statusMsg").textContent = e.message));
+        updatePeriodControls();
+        loadIncidents().catch((e) => showError(e.message));
       };
+      updatePeriodControls();
       ["yearFilter", "endYearFilter"].forEach(
         (id) =>
           ($(id).onchange = () =>
-            loadIncidents().catch(
-              (e) => ($("statusMsg").textContent = e.message),
-            )),
+            loadIncidents().catch((e) => showError(e.message))),
       );
       $("incidentScope").onchange = applyIncidentScope;
       ["statusFilter", "typeFilter", "incidentFilter", "search"].forEach((id) =>
@@ -1345,12 +1615,14 @@
       );
       $("reset").onclick = () => {
         selectedCounty = "";
+        selectedCluster = null;
+        clusterCountyFilter = null;
         $("statusFilter").value = "all";
         $("typeFilter").value = "all";
         $("incidentFilter").value = "all";
         $("search").value = "";
-        render();
         updateAnalysis();
+        render();
       };
       init();
     </script>

@@ -94,9 +94,15 @@ checks the following in order:
 2. A normalized facility name, ignoring case, spaces, and punctuation.
 3. Coordinates within 0.5 kilometers when identifiers or names do not match.
 
-The popup reports the number of matching incidents and displays their facility
-or incident names. A match is an indication for investigation, not proof that
-the incident was caused by the facility or by flooding.
+The map popup reports the number of matching incidents; the scrollable panel
+below the map shows up to three reports at a time, including the report
+timestamp and start/end times only when the narrative states them explicitly.
+Each visible report is fully expanded. Facility filters and the reset button
+are grouped with the incident controls above the map; selecting all years
+hides the year selector. Clicking a county-cluster bar filters the map to that
+cluster's counties, and Reset clears the cluster filter.
+A match is an indication for investigation, not proof that the incident was
+caused by the facility or by flooding.
 
 ## Data limitations
 
@@ -114,18 +120,37 @@ not improve the expensive data access operation, which belongs on the backend.
 ## Dashboard charts and analysis
 
 - **Facilities by status/type** describe the current WAFR inventory, not
-  historical incidents.
+  historical incidents. Their charts appear below the facility incident
+  reports.
 - **Incidents by year** is preloaded from SQLite and always shows all
   available years. It is independent of the selected year/range filter.
 - **Flood-related incidents by year** counts incidents classified from report
   text as hurricanes/tropical storms, flooding, storm surge, or heavy
   rainfall. This is an exploratory text classification, not a verified
   flood-impact determination.
-- **Incident scope** can show all records, wastewater-specific records (sewer
-  overflow and wastewater spill), flood-related records, or one of the source
-  incident types. Scope and year/range filters recalculate county statistics
-  and clustering. Flood-related records are text-derived categories, not
-  verified flood impacts.
+- **Incident scope** filters on one text-derived primary `incident_type` per
+  record. `Wastewater-specific` combines Sewer overflow and Wastewater spill;
+  `Flood-related` combines Hurricane / tropical storm, Flooding, Storm surge,
+  and Heavy rainfall. Flooding is one type in that umbrella, not a synonym for
+  it. Selecting a named type such as Flooding or Sewer overflow filters to that
+  exact primary label. The category definitions in the dashboard describe the
+  keyword rules; they are not verified causes or impacts.
+- The supplied 16,677-record CSV has no blank incident types because `Other`
+  is the classifier fallback, so the empty `Unclassified` option was removed.
+  Primary-type counts are: Other 8,446; Sewer overflow 2,905; Wastewater spill
+  997; Hurricane / tropical storm 1,548; Flooding 1,350; Storm surge 5; Heavy
+  rainfall 454; and Oil / chemical spill 972. Thus every remaining exact type
+  has records. In this snapshot the two broad filters contain 3,902
+  wastewater-specific and 3,357 flood-related records, respectively.
+- The current text classifier checks keyword rules in order and stores only
+  the first matching primary type. Specific primary types are exclusive;
+  umbrella filters intentionally include their member types, and All overlaps
+  every scope. This describes assigned labels, not real events: a report about
+  a hurricane and sewer overflow receives the first matching primary type and
+  may not appear in both umbrellas. Ideally, validated secondary tags would
+  allow an incident to be both wastewater-related and flood-related; the source
+  data does not provide those tags, so the dashboard does not infer them.
+  Scope and year/range filters recalculate county statistics and clustering.
 - **County incident groups** attribute each source record to every distinct
   county in `AFFECTED_COUNTIES`, split on commas or semicolons and matched to
   facility GeoJSON county names. A record is counted at most once per county;
