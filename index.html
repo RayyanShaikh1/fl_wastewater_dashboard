@@ -200,6 +200,10 @@
         color: var(--navy);
         font-weight: 600;
       }
+      .analysis-summary {
+        white-space: pre-line;
+        margin-top: 8px;
+      }
       @media (max-width: 900px) {
         .grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -274,6 +278,24 @@
           <div class="incident-toolbar" aria-label="Incident period controls">
             <b>Incident taskbar</b>
             <label
+              >Incident scope<br /><select id="incidentScope">
+                <option value="all">All reported incidents</option>
+                <option value="wastewater">Wastewater-specific</option>
+                <option value="flood">Flood-related</option>
+                <option value="Other">Other</option>
+                <option value="Sewer overflow">Sewer overflow</option>
+                <option value="Hurricane / tropical storm">
+                  Hurricane / tropical storm
+                </option>
+                <option value="Flooding">Flooding</option>
+                <option value="Wastewater spill">Wastewater spill</option>
+                <option value="Oil / chemical spill">Oil / chemical spill</option>
+                <option value="Heavy rainfall">Heavy rainfall</option>
+                <option value="Storm surge">Storm surge</option>
+                <option value="unclassified">Unclassified</option>
+              </select></label
+            >
+            <label
               >Incident period<br /><select id="periodMode">
                 <option value="year">Single year</option>
                 <option value="range">Year range</option>
@@ -343,11 +365,12 @@
           <div class="card">
             <b>County clusters</b>
             <div class="chart"><canvas id="clusterChart"></canvas></div>
-            <small class="muted"
-              >High-incident counties; high-capacity counties; and high
-              incident-rate counties. These are exploratory groups, not
-              predictions.</small
-            >
+            <div id="clusterSummary" class="muted analysis-summary"></div>
+            <div
+              id="silhouetteSummary"
+              class="muted analysis-summary"
+              role="status"
+            ></div>
           </div>
           <div class="card">
             <b>Facilities by status</b>
@@ -400,13 +423,34 @@
       }).addTo(map);
       let facilities = [],
         incidents = [],
+        periodIncidents = [],
         markers = L.layerGroup().addTo(map),
         charts = {},
         incidentFiles = [],
         selectedCounty = "",
         incidentIndex = { ids: new Map(), names: new Map(), cells: new Map() },
         yearSummary = [],
-        countySummary = [];
+        countyNames = new Map(),
+        unmatchedAffectedCountyNames = new Set(),
+        undatedIncidentCount = 0;
+      const FLOOD_RELATED_TYPES = new Set([
+          "Hurricane / tropical storm",
+          "Flooding",
+          "Storm surge",
+          "Heavy rainfall",
+        ]),
+        WASTEWATER_TYPES = new Set(["Sewer overflow", "Wastewater spill"]),
+        CLUSTER_FEATURES = [
+          ["incidents", "incident count"],
+          ["facilities", "facility count"],
+          ["rate", "incident rate"],
+        ],
+        CLUSTER_K = 3,
+        KMEANS_INITIALIZATIONS = 20,
+        KMEANS_MAX_ITERATIONS = 300,
+        KMEANS_TOLERANCE = 1e-5,
+        CLUSTER_LABEL_THRESHOLD = 0.25,
+        KMEANS_SEED = 20261130;
       const $ = (id) => document.getElementById(id);
       function pick(o, terms) {
         const keys = Object.keys(o || {});
@@ -456,13 +500,26 @@
       }
       function coordinates(f) {
         const g = f.geometry || {};
-        if (g.type === "Point" && Array.isArray(g.coordinates))
-          return [Number(g.coordinates[1]), Number(g.coordinates[0])];
+        if (
+          g.type === "Point" &&
+          Array.isArray(g.coordinates) &&
+          g.coordinates.length >= 2 &&
+          g.coordinates[0] !== null &&
+          g.coordinates[0] !== undefined &&
+          g.coordinates[0] !== "" &&
+          g.coordinates[1] !== null &&
+          g.coordinates[1] !== undefined &&
+          g.coordinates[1] !== ""
+        ) {
+          const point = [Number(g.coordinates[1]), Number(g.coordinates[0])];
+          if (point.every(Number.isFinite)) return point;
+        }
         const a = attrs(f);
-        return [
-          Number(pick(a, ["LATITUDE", "LAT", "Y"])),
-          Number(pick(a, ["LONGITUDE", "LON", "LONG", "X"])),
-        ];
+        const latitude = pick(a, ["LATITUDE", "LAT", "Y"]),
+          longitude = pick(a, ["LONGITUDE", "LON", "LONG", "X"]);
+        if (latitude === "" || longitude === "") return [NaN, NaN];
+        const point = [Number(latitude), Number(longitude)];
+        return point.every(Number.isFinite) ? point : [NaN, NaN];
       }
       function yearOf(i) {
         const d = pick(attrs(i), [
@@ -473,17 +530,40 @@
         ]);
         const n = Number(d);
         return Number.isFinite(n) && n > 100000000
-          ? new Date(n).getFullYear()
-          : new Date(d).getFullYear();
+          ? new Date(n).getUTCFullYear()
+          : new Date(d).getUTCFullYear();
+      }
+      function countyKey(value) {
+        return String(value || "")
+          .trim()
+          .replace(/\s+County$/i, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "");
+      }
+      function normalizeCounty(value) {
+        const cleaned = String(value || "")
+          .trim()
+          .replace(/\s+/g, " ")
+          .replace(/\s+County$/i, "");
+        return countyNames.get(countyKey(cleaned)) || cleaned;
       }
       function countyOf(v) {
-        return String(
-          pick(attrs(v), ["COUNTY_NAME", "COUNTY", "AFFECTED_COUNTIES"]) ||
-            "Unknown",
-        )
-          .split(/[;,]/)[0]
-          .trim()
-          .replace(/\s+County$/i, "");
+        return normalizeCounty(
+          pick(attrs(v), ["COUNTY_NAME", "COUNTY", "AFFECTED_COUNTIES"]),
+        );
+      }
+      function affectedCounties(v) {
+        const raw = pick(attrs(v), ["AFFECTED_COUNTIES"]);
+        const unique = new Map();
+        String(raw || "")
+          .split(/[;,]/)
+          .map(normalizeCounty)
+          .filter(Boolean)
+          .forEach((county) => {
+            if (!unique.has(countyKey(county)))
+              unique.set(countyKey(county), county);
+          });
+        return [...unique.values()];
       }
       function chart(id, labels, data, label) {
         if (charts[id]) charts[id].destroy();
@@ -551,6 +631,19 @@
         });
         incidentIndex = { ids, names, cells };
       }
+      function applyIncidentScope() {
+        const scope = $("incidentScope").value;
+        incidents = periodIncidents.filter((incident) => {
+          const type = String(pick(attrs(incident), ["incident_type"]));
+          if (scope === "wastewater") return WASTEWATER_TYPES.has(type);
+          if (scope === "flood") return FLOOD_RELATED_TYPES.has(type);
+          if (scope === "unclassified") return !type;
+          return scope === "all" || type === scope;
+        });
+        rebuildIncidentIndex();
+        updateAnalysis();
+        render();
+      }
       function incidentMatches(f) {
         if (!incidents.length) return [];
         const a = attrs(f),
@@ -588,8 +681,10 @@
       function countyStats() {
         if (!facilityCountyStats) {
           facilityCountyStats = {};
+          const seenFacilities = new Map();
           facilities.forEach((f) => {
             const c = countyOf(f);
+            if (!c) return;
             if (!facilityCountyStats[c])
               facilityCountyStats[c] = {
                 county: c,
@@ -597,6 +692,12 @@
                 incidents: 0,
                 types: {},
               };
+            if (!seenFacilities.has(c)) seenFacilities.set(c, new Set());
+            const id = facilityId(attrs(f)),
+              identity = id || f,
+              countyFacilityIds = seenFacilities.get(c);
+            if (countyFacilityIds.has(identity)) return;
+            countyFacilityIds.add(identity);
             const s = facilityCountyStats[c];
             s.facilities++;
             const t = String(
@@ -611,110 +712,358 @@
             { ...v, incidents: 0, types: { ...v.types } },
           ]),
         );
+        unmatchedAffectedCountyNames = new Set();
+        const seenIncidents = new Map();
         incidents.forEach((i) => {
-          const c = countyOf(i);
-          if (!stats[c])
-            stats[c] = { county: c, facilities: 0, incidents: 0, types: {} };
-          stats[c].incidents++;
+          const sourceId = pick(attrs(i), ["OBJECTID"]);
+          affectedCounties(i).forEach((c) => {
+            if (!countyNames.has(countyKey(c)))
+              unmatchedAffectedCountyNames.add(c);
+            if (!stats[c])
+              stats[c] = {
+                county: c,
+                facilities: 0,
+                incidents: 0,
+                types: {},
+              };
+            if (sourceId !== "") {
+              if (!seenIncidents.has(c)) seenIncidents.set(c, new Set());
+              const ids = seenIncidents.get(c);
+              if (ids.has(String(sourceId))) return;
+              ids.add(String(sourceId));
+            }
+            stats[c].incidents++;
+          });
         });
         return Object.values(stats)
           .map((s) => {
-            s.rate = s.facilities ? s.incidents / s.facilities : 0;
+            s.rate = s.facilities ? s.incidents / s.facilities : null;
             return s;
           })
-          .filter((s) => s.county && s.county !== "Unknown");
+          .filter((s) => s.county);
       }
       function clusters(stats) {
-        const points = stats.map((s) => [s.incidents, s.facilities, s.rate]),
-          centers = [
-            points[0] || [0, 0, 0],
-            points[Math.floor(points.length / 2)] || [0, 0, 0],
-            points[points.length - 1] || [0, 0, 0],
-          ],
-          labels = [];
-        for (let pass = 0; pass < 8; pass++) {
-          const groups = [[], [], []];
-          points.forEach((p, i) => {
-            let b = 0,
-              d = Infinity;
-            centers.forEach((c, j) => {
-              const x =
-                (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2;
-              if (x < d) {
-                d = x;
-                b = j;
-              }
-            });
-            labels[i] = b;
-            groups[b].push(p);
-          });
-          groups.forEach((g, j) => {
-            if (g.length)
-              centers[j] = g[0].map(
-                (_, k) => g.reduce((sum, p) => sum + p[k], 0) / g.length,
-              );
-          });
-        }
-        return stats.map((s, i) => ({ ...s, cluster: labels[i] + 1 }));
-      }
-      function clusterLabels(stats) {
-        const metrics = [
-          ["incidents", "High incident count"],
-          ["facilities", "Many facilities"],
-          ["rate", "High incident rate"],
-        ];
-        const averages = [1, 2, 3].map((n) => {
-          const group = stats.filter((s) => s.cluster === n);
-          if (!group.length) return [0, 0, 0];
-          return metrics.map(([key]) =>
-            group.reduce((sum, s) => sum + s[key], 0) / group.length,
+        const resultStats = stats.map((s) => ({
+            ...s,
+            cluster: null,
+            standardized: null,
+          })),
+          eligible = resultStats.filter(
+            (s) =>
+              s.facilities > 0 &&
+              Number.isFinite(s.incidents) &&
+              Number.isFinite(s.facilities) &&
+              Number.isFinite(s.rate),
           );
-        });
-        const normalized = averages.map((clusterAverages) =>
-          clusterAverages.map((value, metricIndex) => {
-            const values = averages.map((row) => row[metricIndex]);
-            const mean =
-              values.reduce((sum, item) => sum + item, 0) / values.length;
+        if (eligible.length < CLUSTER_K)
+          return invalidClustering(
+            resultStats,
+            eligible.length,
+            "At least three counties with defined incident rates are required.",
+          );
+
+        const features = eligible.map((s) => [
+            s.incidents,
+            s.facilities,
+            s.rate,
+          ]),
+          means = CLUSTER_FEATURES.map(
+            (_, feature) =>
+              features.reduce((sum, point) => sum + point[feature], 0) /
+              features.length,
+          ),
+          deviations = CLUSTER_FEATURES.map((_, feature) => {
             const variance =
-              values.reduce((sum, item) => sum + (item - mean) ** 2, 0) /
-              values.length;
-            const standardDeviation = Math.sqrt(variance);
-            return standardDeviation
-              ? (value - mean) / standardDeviation
-              : 0;
+              features.reduce(
+                (sum, point) => sum + (point[feature] - means[feature]) ** 2,
+                0,
+              ) / features.length;
+            return Math.sqrt(variance);
           }),
-        );
-        const permutations = [
-          [0, 1, 2],
-          [0, 2, 1],
-          [1, 0, 2],
-          [1, 2, 0],
-          [2, 0, 1],
-          [2, 1, 0],
-        ];
-        let best = permutations[0],
-          bestScore = -Infinity;
-        permutations.forEach((assignment) => {
-          const score = assignment.reduce(
-            (sum, metricIndex, clusterIndex) =>
-              sum + normalized[clusterIndex][metricIndex],
+          points = features.map((point) =>
+            point.map((value, feature) =>
+              deviations[feature]
+                ? (value - means[feature]) / deviations[feature]
+                : 0,
+            ),
+          ),
+          distinctPoints = new Set(
+            points.map((point) => point.map((value) => value.toPrecision(12)).join(",")),
+          ).size;
+        if (distinctPoints < CLUSTER_K)
+          return invalidClustering(
+            resultStats,
+            eligible.length,
+            "Fewer than three distinct county feature profiles are available.",
+          );
+        eligible.forEach((s, i) => {
+          s.standardized = {
+            incidents: points[i][0],
+            facilities: points[i][1],
+            rate: points[i][2],
+          };
+        });
+
+        let best = null;
+        for (let run = 0; run < KMEANS_INITIALIZATIONS; run++) {
+          const random = seededRandom(KMEANS_SEED + run * 104729),
+            centers = initializeKMeansPlusPlus(points, random);
+          let assignments = null,
+            iterations = 0;
+          for (let pass = 0; pass < KMEANS_MAX_ITERATIONS; pass++) {
+            const next = assignPoints(points, centers),
+              groups = Array.from({ length: CLUSTER_K }, () => []);
+            next.forEach((cluster, i) => groups[cluster].push(points[i]));
+            const updated = groups.map((group) =>
+              CLUSTER_FEATURES.map(
+                (_, feature) =>
+                  group.reduce((sum, point) => sum + point[feature], 0) /
+                  group.length,
+              ),
+            );
+            const movement = Math.sqrt(
+              centers.reduce(
+                (sum, center, cluster) =>
+                  sum +
+                  center.reduce(
+                    (distance, value, feature) =>
+                      distance + (value - updated[cluster][feature]) ** 2,
+                    0,
+                  ),
+                0,
+              ),
+            );
+            const unchanged =
+              assignments &&
+              assignments.every((cluster, i) => cluster === next[i]);
+            assignments = next;
+            updated.forEach((center, i) => (centers[i] = center));
+            iterations = pass + 1;
+            if (unchanged || movement < KMEANS_TOLERANCE) break;
+          }
+          const groups = Array.from({ length: CLUSTER_K }, () => []);
+          assignments.forEach((cluster, i) => groups[cluster].push(points[i]));
+          const inertia = groups.reduce(
+            (sum, group, cluster) =>
+              sum +
+              group.reduce(
+                (groupSum, point) =>
+                  groupSum + squaredDistance(point, centers[cluster]),
+                0,
+              ),
             0,
           );
-          if (score > bestScore) {
-            bestScore = score;
-            best = assignment;
-          }
+          if (!best || inertia < best.inertia)
+            best = { assignments, centers, inertia, iterations };
+        }
+        eligible.forEach(
+          (s, i) => (s.cluster = best.assignments[i] + 1),
+        );
+        const summaries = Array.from({ length: CLUSTER_K }, (_, index) => {
+          const members = eligible.filter((s) => s.cluster === index + 1),
+            average = (key) =>
+              members.length
+                ? members.reduce((sum, s) => sum + s[key], 0) / members.length
+                : null;
+          return {
+            cluster: index + 1,
+            count: members.length,
+            average: {
+              incidents: average("incidents"),
+              facilities: average("facilities"),
+              rate: average("rate"),
+            },
+            standardized: {
+              incidents: members.length
+                ? members.reduce(
+                    (sum, s) => sum + s.standardized.incidents,
+                    0,
+                  ) / members.length
+                : null,
+              facilities: members.length
+                ? members.reduce(
+                    (sum, s) => sum + s.standardized.facilities,
+                    0,
+                  ) / members.length
+                : null,
+              rate: members.length
+                ? members.reduce((sum, s) => sum + s.standardized.rate, 0) /
+                  members.length
+                : null,
+            },
+          };
         });
-        return best.map((metricIndex, clusterIndex) =>
-          stats.some((s) => s.cluster === clusterIndex + 1)
-            ? metrics[metricIndex][1]
-            : `Cluster ${clusterIndex + 1}`,
+        summaries.forEach((summary) => {
+          summary.label = clusterLabels(summary.standardized, summary.count);
+        });
+        const silhouette = silhouetteScore(points, best.assignments);
+        return {
+          stats: resultStats,
+          summaries,
+          eligibleCount: eligible.length,
+          excludedCount: resultStats.length - eligible.length,
+          silhouette,
+          iterations: best.iterations,
+          inertia: best.inertia,
+          valid: true,
+        };
+      }
+      function invalidClustering(stats, eligibleCount, message) {
+        return {
+          stats,
+          summaries: [],
+          eligibleCount,
+          excludedCount: stats.length - eligibleCount,
+          silhouette: null,
+          iterations: 0,
+          inertia: null,
+          valid: false,
+          message,
+        };
+      }
+      function seededRandom(seed) {
+        let state = seed >>> 0 || 1;
+        return () => {
+          state ^= state << 13;
+          state ^= state >>> 17;
+          state ^= state << 5;
+          return (state >>> 0) / 4294967296;
+        };
+      }
+      function squaredDistance(left, right) {
+        return left.reduce(
+          (sum, value, feature) => sum + (value - right[feature]) ** 2,
+          0,
         );
       }
+      function initializeKMeansPlusPlus(points, random) {
+        const centers = [points[Math.floor(random() * points.length)]],
+          chosen = new Set([points.indexOf(centers[0])]);
+        while (centers.length < CLUSTER_K) {
+          const distances = points.map((point) =>
+              Math.min(
+                ...centers.map((center) => squaredDistance(point, center)),
+              ),
+            ),
+            total = distances.reduce((sum, distance) => sum + distance, 0);
+          let selected = -1;
+          if (total > 0) {
+            const threshold = random() * total;
+            let cumulative = 0;
+            for (let i = 0; i < distances.length; i++) {
+              if (chosen.has(i)) continue;
+              cumulative += distances[i];
+              if (threshold < cumulative) {
+                selected = i;
+                break;
+              }
+            }
+          }
+          if (selected < 0)
+            selected = distances.reduce(
+              (best, distance, i) =>
+                !chosen.has(i) &&
+                (best < 0 || distance > distances[best])
+                  ? i
+                  : best,
+              -1,
+            );
+          chosen.add(selected);
+          centers.push(points[selected]);
+        }
+        return centers.map((center) => center.slice());
+      }
+      function assignPoints(points, centers) {
+        const assignments = points.map((point) => {
+            let closest = 0,
+              distance = Infinity;
+            centers.forEach((center, cluster) => {
+              const candidate = squaredDistance(point, center);
+              if (candidate < distance) {
+                distance = candidate;
+                closest = cluster;
+              }
+            });
+            return closest;
+          }),
+          counts = Array(CLUSTER_K).fill(0);
+        assignments.forEach((cluster) => counts[cluster]++);
+        for (let empty = 0; empty < CLUSTER_K; empty++) {
+          if (counts[empty]) continue;
+          let donor = -1,
+            farthest = -1;
+          assignments.forEach((cluster, i) => {
+            const distance = squaredDistance(points[i], centers[cluster]);
+            if (counts[cluster] > 1 && distance > farthest) {
+              donor = i;
+              farthest = distance;
+            }
+          });
+          if (donor >= 0) {
+            counts[assignments[donor]]--;
+            assignments[donor] = empty;
+            counts[empty]++;
+          }
+        }
+        return assignments;
+      }
+      function silhouetteScore(points, assignments) {
+        const groups = Array.from({ length: CLUSTER_K }, () => []);
+        assignments.forEach((cluster, i) => groups[cluster].push(i));
+        if (groups.filter((group) => group.length).length < 2) return null;
+        const scores = points.map((point, i) => {
+          const own = groups[assignments[i]];
+          if (own.length === 1) return 0;
+          const within =
+            own.reduce(
+              (sum, other) =>
+                sum +
+                (other === i
+                  ? 0
+                  : Math.sqrt(squaredDistance(point, points[other]))),
+              0,
+            ) /
+            (own.length - 1);
+          const nearest = groups
+            .filter((group, cluster) => cluster !== assignments[i] && group.length)
+            .map(
+              (group) =>
+                group.reduce(
+                  (sum, other) =>
+                    sum +
+                    Math.sqrt(squaredDistance(point, points[other])),
+                  0,
+                ) / group.length,
+            );
+          if (!nearest.length) return 0;
+          const between = Math.min(...nearest),
+            denominator = Math.max(within, between);
+          return denominator ? (between - within) / denominator : 0;
+        });
+        return scores.every(Number.isFinite)
+          ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+          : null;
+      }
+      function clusterLabels(standardized, count) {
+        if (!count) return "No counties assigned";
+        const descriptors = CLUSTER_FEATURES.map(([key, description]) => {
+          const value = standardized[key];
+          return value > CLUSTER_LABEL_THRESHOLD
+            ? `higher ${description}`
+            : value < -CLUSTER_LABEL_THRESHOLD
+              ? `lower ${description}`
+              : `near-average ${description}`;
+        });
+        return `${descriptors[0]}, ${descriptors[1]}, and ${descriptors[2]}`;
+      }
       function updateAnalysis() {
-        const stats = clusters(countyStats()),
+        const analysis = clusters(countyStats()),
+          stats = analysis.stats,
           ordered = [...stats].sort((a, b) => b.incidents - a.incidents),
-          labels = clusterLabels(stats);
+          summaries = analysis.summaries,
+          summaryByCluster = new Map(
+            summaries.map((summary) => [summary.cluster, summary]),
+          );
         $("countyList").innerHTML = ordered
           .map(
             (s) =>
@@ -736,13 +1085,40 @@
           top.map((s) => s.incidents),
           "Incidents",
         );
-        const counts = [1, 2, 3].map(
-          (n) => stats.filter((s) => s.cluster === n).length,
+        chart(
+          "clusterChart",
+          summaries.map(
+            (summary) => `Cluster ${summary.cluster}: ${summary.label}`,
+          ),
+          summaries.map((summary) => summary.count),
+          "Counties",
         );
-        chart("clusterChart", labels, counts, "Counties");
+        $("clusterSummary").textContent = analysis.valid
+          ?           `Counties included in K-means: ${analysis.eligibleCount} of ${stats.length}. K = 3; z-score standardized features; ${KMEANS_INITIALIZATIONS} seeded K-means++ starts; converged in ${analysis.iterations} iterations (best inertia ${analysis.inertia.toFixed(3)}). Labels use +/- ${CLUSTER_LABEL_THRESHOLD} SD around the overall mean for each feature.\n${summaries
+              .map(
+                (summary) =>
+                  `Cluster ${summary.cluster} — ${summary.count} counties: ${summary.label}.\n  Average per county: ${summary.average.incidents.toFixed(2)} incidents; ${summary.average.facilities.toFixed(2)} facilities; ${summary.average.rate.toFixed(3)} incidents per facility.`,
+              )
+              .join("\n")}\nExcluded from clustering (undefined incident rate or missing features): ${analysis.excludedCount}.${unmatchedAffectedCountyNames.size ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames].join(", ")}.` : ""}`
+          : `County clustering is unavailable: ${analysis.message} ${analysis.eligibleCount} eligible counties; ${analysis.excludedCount} excluded.${unmatchedAffectedCountyNames.size ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames].join(", ")}.` : ""}`;
+        if (undatedIncidentCount)
+          $("clusterSummary").textContent += `\nSource records excluded from year-filtered analysis because their report date is missing or invalid: ${undatedIncidentCount}.`;
+        $("silhouetteSummary").textContent =
+          analysis.valid && Number.isFinite(analysis.silhouette)
+            ? `Average silhouette coefficient: ${analysis.silhouette.toFixed(3)}. Values near 1 indicate compact, well-separated groups; values near 0 indicate overlap; negative values may indicate poor assignment. This is exploratory validation, not evidence of causation or predictive accuracy.`
+            : "Silhouette score unavailable because the eligible data cannot support a valid multi-cluster comparison.";
         const s = stats.find((x) => x.county === selectedCounty);
+        const clusterSummary = s && summaryByCluster.get(s.cluster);
         $("countyInfo").textContent = s
-          ? `${s.county}: ${s.facilities} facilities, ${s.incidents} incidents, ${s.rate.toFixed(2)} incidents per facility, exploratory group: ${labels[s.cluster - 1]}. Facility types: ${
+          ? `${s.county}: ${s.incidents} incidents; ${s.facilities} facilities; incident rate: ${
+              Number.isFinite(s.rate)
+                ? `${s.rate.toFixed(3)} incidents per facility`
+                : "not available (zero facilities)"
+            }. ${
+              clusterSummary
+                ? `Cluster ${s.cluster}: ${clusterSummary.label}. Cluster averages (${clusterSummary.count} counties): ${clusterSummary.average.incidents.toFixed(2)} incidents, ${clusterSummary.average.facilities.toFixed(2)} facilities, ${clusterSummary.average.rate.toFixed(3)} incidents per facility.`
+                : "No cluster assignment (incident rate is undefined or clustering is unavailable)."
+            } Facility types: ${
               Object.entries(s.types)
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 4)
@@ -757,7 +1133,7 @@
           pick(a, ["FACILITY_NAME", "NAME", "FACILITY"]) ||
           "Wastewater facility";
         const county = countyOf(facility);
-        const records = matches.length
+        const records = matches
           .map((i) => {
             const incident = attrs(i),
               g = pick(incident, ["gallons_discharged"]),
@@ -765,7 +1141,7 @@
                 g === ""
                   ? "Not reported"
                   : `${Number(g).toLocaleString()} gallons`;
-            return `<div class="incident-record"><b>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</b><br><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Other")}<br><b>Gallons discharged:</b> ${esc(gallons)}<p>${esc(pick(incident, ["INCIDENT_REPORT"]) || "Report not available.")}</p></div>`;
+            return `<div class="incident-record"><b>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</b><br><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Not classified")}<br><b>Gallons discharged:</b> ${esc(gallons)}<p>${esc(pick(incident, ["INCIDENT_REPORT"]) || "Report not available.")}</p></div>`;
           })
           .join("");
         $("incidentDetails").innerHTML = `
@@ -836,7 +1212,7 @@
         $("kIncidents").textContent = incidents.length.toLocaleString();
         $("kLinked").textContent = linked.toLocaleString();
         $("statusMsg").textContent =
-          `Showing ${visible.toLocaleString()} of ${facilities.length.toLocaleString()} facilities. ${incidents.length ? `Loaded ${incidents.length.toLocaleString()} incidents for the selected period.` : "Select a period to load incidents."}`;
+          `Showing ${visible.toLocaleString()} of ${facilities.length.toLocaleString()} facilities. Loaded ${periodIncidents.length.toLocaleString()} period records; ${incidents.length.toLocaleString()} match the selected incident scope.`;
       }
       async function loadIncidents() {
         const mode = $("periodMode").value,
@@ -859,10 +1235,8 @@
             "The incident API is unavailable. Start the dashboard with: python scripts\\server.py",
           );
         const data = await response.json();
-        incidents = data.features || [];
-        rebuildIncidentIndex();
-        updateAnalysis();
-        render();
+        periodIncidents = data.features || [];
+        applyIncidentScope();
       }
       function populateYears() {
         const years = incidentFiles;
@@ -880,6 +1254,13 @@
           if (!r.ok) throw Error("Could not read facility GeoJSON");
           const data = await r.json();
           facilities = data.features || [];
+          countyNames = new Map();
+          facilities.forEach((f) => {
+            const county = String(pick(attrs(f), ["COUNTY_NAME", "COUNTY"])).trim(),
+              key = countyKey(county);
+            if (county && !countyNames.has(key)) countyNames.set(key, county);
+          });
+          facilityCountyStats = null;
           populateFilters();
           chart("statusChart", [], [], "Facilities");
           const statuses = {};
@@ -925,7 +1306,7 @@
         try {
           const summary = await (await fetch("/api/summary")).json();
           yearSummary = summary.years;
-          countySummary = summary.counties;
+          undatedIncidentCount = Number(summary.undated_records || 0);
           incidentFiles = yearSummary.map((x) => x.year);
           populateYears();
           chart(
@@ -941,6 +1322,7 @@
             "Flood-related incidents",
           );
           await loadData();
+          await loadIncidents();
         } catch (e) {
           $("statusMsg").textContent =
             "Could not initialize dashboard: " + e.message;
@@ -948,10 +1330,7 @@
       }
       $("periodMode").onchange = () => {
         $("endYearLabel").hidden = $("periodMode").value !== "range";
-        if ($("periodMode").value === "all")
-          loadIncidents().catch(
-            (e) => ($("statusMsg").textContent = e.message),
-          );
+        loadIncidents().catch((e) => ($("statusMsg").textContent = e.message));
       };
       ["yearFilter", "endYearFilter"].forEach(
         (id) =>
@@ -960,6 +1339,7 @@
               (e) => ($("statusMsg").textContent = e.message),
             )),
       );
+      $("incidentScope").onchange = applyIncidentScope;
       ["statusFilter", "typeFilter", "incidentFilter", "search"].forEach((id) =>
         $(id).addEventListener(id === "search" ? "input" : "change", render),
       );
