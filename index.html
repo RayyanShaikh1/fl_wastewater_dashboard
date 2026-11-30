@@ -1,46 +1,978 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Florida Wastewater & Flood Impact Explorer</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<style>
-:root{--navy:#17324d;--teal:#167d8d;--bg:#f3f6f8;--card:#fff;--muted:#637381}*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:#17212b}.top{background:var(--navy);color:#fff;padding:20px 24px}.top h1{margin:0 0 5px;font-size:23px}.top p{margin:0;color:#dbe6ee}.wrap{padding:18px;max-width:1600px;margin:auto}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}.card{background:var(--card);border:1px solid #dce4ea;border-radius:10px;padding:14px;min-width:0}.metric{font-size:25px;font-weight:700;color:var(--navy)}.muted{color:var(--muted)}.layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:14px}.mapcard{padding:0;overflow:hidden}#map{height:620px;width:100%}.maphead{padding:14px 16px;border-bottom:1px solid #e2e8ee}.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.controls label{font-size:12px;color:var(--muted)}select,button,input{font:inherit;padding:7px 9px;border:1px solid #c8d3dc;border-radius:6px;background:#fff}.chart{height:230px}.side{display:grid;gap:14px;align-content:start}.status{font-size:12px;padding:8px 10px;border-radius:6px;background:#edf5f8;color:#23465b;margin-top:8px}.btn{cursor:pointer;background:#eaf2f6}.legend{font-size:12px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.foot{margin-top:14px;font-size:12px;color:var(--muted)}.county-list{max-height:230px;overflow:auto;padding:0;margin:8px 0;list-style:none}.county-list button{width:100%;text-align:left;border:0;border-bottom:1px solid #edf1f3;border-radius:0;background:#fff;cursor:pointer}.county-list button:hover,.county-list button.selected{background:#e8f3f5;color:var(--navy);font-weight:600}@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:1fr}#map{height:520px}}@media(max-width:500px){.grid{grid-template-columns:1fr 1fr}.wrap{padding:9px}.top{padding:16px}}
-</style></head><body>
-<header class="top"><h1>Florida Wastewater Infrastructure & Flood Impact Explorer</h1><p>Facilities load first. Select a year or range to load pollution records and analyze county patterns.</p></header>
-<main class="wrap">
-<div class="grid"><div class="card"><div class="muted">Facilities loaded</div><div id="kFacilities" class="metric">—</div><small class="muted">Local FDEP WAFR GeoJSON</small></div><div class="card"><div class="muted">Active facilities</div><div id="kActive" class="metric">—</div><small class="muted">Based on source status</small></div><div class="card"><div class="muted">Incidents loaded</div><div id="kIncidents" class="metric">0</div><small class="muted">Selected time period</small></div><div class="card"><div class="muted">Incident-linked facilities</div><div id="kLinked" class="metric">0</div><small class="muted">Name or location match</small></div></div>
-<div class="layout"><section class="card mapcard"><div class="maphead"><b>Florida facility map</b><div class="controls">
-<label>Incident period<br><select id="periodMode"><option value="year">Single year</option><option value="range">Year range</option><option value="all">All years</option></select></label><label id="yearLabel">Year<br><select id="yearFilter"></select></label><label id="endYearLabel" hidden>End year<br><select id="endYearFilter"></select></label>
-<label>Facility status<br><select id="statusFilter"><option value="all">All available statuses</option></select></label><label>Facility type<br><select id="typeFilter"><option value="all">All types</option></select></label><label>Incidents<br><select id="incidentFilter"><option value="all">All facilities</option><option value="yes">Only incident-linked</option><option value="no">No matched incident</option></select></label><label>Search facility<br><input id="search" placeholder="Name or ID"></label><button class="btn" id="reset">Reset</button></div>
-<div class="status" id="statusMsg">Loading facilities first; incident records are not loaded yet.</div><div class="legend"><span class="dot" style="background:#167d8d"></span>Facility&nbsp;&nbsp;<span class="dot" style="background:#d94a38"></span>Facility matched to selected incident period</div></div><div id="map"></div></section>
-<aside class="side"><div class="card"><b>Facilities by status</b><div class="chart"><canvas id="statusChart"></canvas></div><small class="muted">A = active, X = inactive, T = temporary, U = unknown, C = closed.</small></div><div class="card"><b>Facility type key</b><p class="muted">CBP = Combined/centralized basin; DW = domestic wastewater; IW = industrial wastewater; AFO = animal feeding operation; RAF = reclaimed-water facility; UIC = underground injection control; RES = reuse; PET = petroleum-related; CFO = concentrated feeding operation; ISW = industrial solid waste; REU = reuse-related. Labels come from FDEP.</p><div class="chart"><canvas id="typeChart"></canvas></div></div><div class="card"><b>Incidents by year</b><div class="chart"><canvas id="yearChart"></canvas></div><small class="muted">All available years are preloaded; this chart does not change with the selected period.</small></div><div class="card"><b>Flood-related incidents by year</b><div class="chart"><canvas id="floodYearChart"></canvas></div><small class="muted">Text-derived counts for hurricanes, flooding, storm surge, and heavy rainfall.</small></div><div class="card"><b>County incident groups</b><p class="muted">Click a county to filter the map and inspect its incident profile.</p><ul id="countyList" class="county-list"></ul><div class="chart"><canvas id="countyChart"></canvas></div></div><div class="card"><b>County clusters</b><div class="chart"><canvas id="clusterChart"></canvas></div><small class="muted">High-incident counties; high-capacity counties; and high incident-rate counties. These are exploratory groups, not predictions.</small></div></aside></div>
-<div class="card" style="margin-top:14px"><b>Selected county interpretation</b><p id="countyInfo" class="muted">Select an incident period, then click a county. The analysis reports facilities, incidents, facility types, and an exploratory cluster.</p></div>
-<div class="foot">Map tiles © OpenStreetMap contributors. The map is locked to Florida. Pollution records cover the selected period. These are public notices, not proof of flooding or causation.</div></main>
-<script>
-const floridaBounds=L.latLngBounds([[24.3,-87.7],[31.2,-79.5]]),map=L.map('map',{maxBounds:floridaBounds,maxBoundsViscosity:1,minZoom:6}).fitBounds(floridaBounds);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-let facilities=[],incidents=[],markers=L.layerGroup().addTo(map),charts={},incidentFiles=[],selectedCounty='',incidentIndex={ids:new Map(),names:new Map(),cells:new Map()},yearSummary=[],countySummary=[];
-const $=id=>document.getElementById(id);
-function pick(o,terms){const keys=Object.keys(o||{});for(const t of terms){const k=keys.find(x=>x.toLowerCase()===t.toLowerCase())||keys.find(x=>x.toLowerCase().includes(t.toLowerCase()));if(k&&o[k]!==null&&o[k]!==undefined&&o[k]!=='')return o[k]}return ''}
-function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function attrs(f){return f.properties||f.attributes||f} function nameKey(v){return String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'')}
-function facilityId(a){return String(pick(a,['FACILITY_ID','WAFR_ID','FACILITYID','NPDES_ID','PERMIT_NUMBER','PERMIT_NO'])).trim().toLowerCase()}
-function coordinates(f){const g=f.geometry||{};if(g.type==='Point'&&Array.isArray(g.coordinates))return[Number(g.coordinates[1]),Number(g.coordinates[0])];const a=attrs(f);return[Number(pick(a,['LATITUDE','LAT','Y'])),Number(pick(a,['LONGITUDE','LON','LONG','X']))]}
-function yearOf(i){const d=pick(attrs(i),['DATE_TIME_OF_REPORT','INCIDENT_DATE','DATE','EVENT_DATE']);const n=Number(d);return Number.isFinite(n)&&n>100000000?new Date(n).getFullYear():new Date(d).getFullYear()}
-function countyOf(v){return String(pick(attrs(v),['COUNTY_NAME','COUNTY','AFFECTED_COUNTIES'])||'Unknown').split(/[;,]/)[0].trim().replace(/\s+County$/i,'')}
-function chart(id,labels,data,label){if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),{type:'bar',data:{labels,datasets:[{label:label||'Count',data,backgroundColor:'#167d8d'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}})}
-function populateFilters(){const a=facilities.map(attrs),statuses=[...new Set(a.map(x=>String(pick(x,['FACILITY_STATUS','STATUS'])).trim()).filter(Boolean))].sort(),types=[...new Set(a.map(x=>String(pick(x,['FACILITY_TYPE','PROGRAM','TYPE'])).trim()).filter(Boolean))].sort();$('statusFilter').innerHTML='<option value="all">All available statuses</option>'+statuses.map(x=>`<option>${esc(x)}</option>`).join('');$('typeFilter').innerHTML='<option value="all">All types</option>'+types.map(x=>`<option>${esc(x)}</option>`).join('')}
-function cellKey(lat,lon){return `${Math.floor(lat/.01)},${Math.floor(lon/.01)}`}
-function rebuildIncidentIndex(){const ids=new Map(),names=new Map(),cells=new Map();incidents.forEach(i=>{const a=attrs(i),id=facilityId(a),name=nameKey(pick(a,['FACILITY_NAME','NAME','FACILITY'])),p=coordinates(i);if(id)ids.set(id,(ids.get(id)||[]).concat(i));if(name)names.set(name,(names.get(name)||[]).concat(i));if(p.every(Number.isFinite)){const key=cellKey(p[0],p[1]);cells.set(key,(cells.get(key)||[]).concat(i))}});incidentIndex={ids,names,cells}}
-function incidentMatches(f){if(!incidents.length)return[];const a=attrs(f),id=facilityId(a),name=nameKey(pick(a,['FACILITY_NAME','NAME','FACILITY'])),p=coordinates(f),candidates=new Set();(incidentIndex.ids.get(id)||[]).forEach(i=>candidates.add(i));(incidentIndex.names.get(name)||[]).forEach(i=>candidates.add(i));if(p.every(Number.isFinite)){const row=Math.floor(p[0]/.01),col=Math.floor(p[1]/.01);for(let r=row-1;r<=row+1;r++)for(let c=col-1;c<=col+1;c++)(incidentIndex.cells.get(`${r},${c}`)||[]).forEach(i=>candidates.add(i))}return [...candidates].filter(i=>{const b=attrs(i),iid=facilityId(b),iname=nameKey(pick(b,['FACILITY_NAME','NAME','FACILITY']));if(id&&iid&&id===iid||name&&iname&&name===iname)return true;const q=coordinates(i);return p.every(Number.isFinite)&&q.every(Number.isFinite)&&Math.abs(p[0]-q[0])<.005&&Math.abs(p[1]-q[1])<.005})}
-let facilityCountyStats=null;function countyStats(){if(!facilityCountyStats){facilityCountyStats={};facilities.forEach(f=>{const c=countyOf(f);if(!facilityCountyStats[c])facilityCountyStats[c]={county:c,facilities:0,incidents:0,types:{}};const s=facilityCountyStats[c];s.facilities++;const t=String(pick(attrs(f),['FACILITY_TYPE','PROGRAM','TYPE'])||'Unknown');s.types[t]=(s.types[t]||0)+1})}const stats=Object.fromEntries(Object.entries(facilityCountyStats).map(([k,v])=>[k,{...v,incidents:0,types:{...v.types}}]));incidents.forEach(i=>{const c=countyOf(i);if(!stats[c])stats[c]={county:c,facilities:0,incidents:0,types:{}};stats[c].incidents++});return Object.values(stats).map(s=>{s.rate=s.facilities?s.incidents/s.facilities:0;return s}).filter(s=>s.county&&s.county!=='Unknown')}
-function clusters(stats){const points=stats.map(s=>[s.incidents,s.facilities,s.rate]),centers=[points[0]||[0,0,0],points[Math.floor(points.length/2)]||[0,0,0],points[points.length-1]||[0,0,0]],labels=[];for(let pass=0;pass<8;pass++){const groups=[[],[],[]];points.forEach((p,i)=>{let b=0,d=Infinity;centers.forEach((c,j)=>{const x=(p[0]-c[0])**2+(p[1]-c[1])**2+(p[2]-c[2])**2;if(x<d){d=x;b=j}});labels[i]=b;groups[b].push(p)});groups.forEach((g,j)=>{if(g.length)centers[j]=g[0].map((_,k)=>g.reduce((sum,p)=>sum+p[k],0)/g.length)})}return stats.map((s,i)=>({...s,cluster:labels[i]+1}))}
-function clusterLabel(stats,n){const group=stats.filter(s=>s.cluster===n);if(!group.length)return`Group ${n}`;const avg=k=>group.reduce((sum,s)=>sum+s[k],0)/group.length;const values=[['High incident count',avg('incidents')],['Many facilities',avg('facilities')],['High incident rate',avg('rate')]];return values.sort((a,b)=>b[1]-a[1])[0][0]}
-function updateAnalysis(){const stats=clusters(countyStats()),ordered=[...stats].sort((a,b)=>b.incidents-a.incidents),labels=[1,2,3].map(n=>clusterLabel(stats,n));$('countyList').innerHTML=ordered.map(s=>`<li><button data-county="${esc(s.county)}" class="${s.county===selectedCounty?'selected':''}">${esc(s.county)} — ${s.incidents} incidents / ${s.facilities} facilities</button></li>`).join('');document.querySelectorAll('[data-county]').forEach(b=>b.onclick=()=>{selectedCounty=b.dataset.county;updateAnalysis();render()});const top=ordered.slice(0,12);chart('countyChart',top.map(s=>s.county),top.map(s=>s.incidents),'Incidents');const counts=[1,2,3].map(n=>stats.filter(s=>s.cluster===n).length);chart('clusterChart',labels,counts,'Counties');const s=stats.find(x=>x.county===selectedCounty);$('countyInfo').textContent=s?`${s.county}: ${s.facilities} facilities, ${s.incidents} incidents, ${s.rate.toFixed(2)} incidents per facility, exploratory group: ${labels[s.cluster-1]}. Facility types: ${Object.entries(s.types).sort((a,b)=>b[1]-a[1]).slice(0,4).map(x=>`${x[0]} (${x[1]})`).join(', ')||'not available'}.`:'Select a county from the list to inspect its profile.'}
-function incidentPopup(matches){const details=matches.map(i=>{const a=attrs(i),g=pick(a,['gallons_discharged']),gallons=g===''?'Not reported':`${Number(g).toLocaleString()} gallons`;return`<div style="margin-top:8px"><b>${esc(pick(a,['INCIDENT_NAME'])||'Unnamed incident')}</b><br>Type: ${esc(pick(a,['incident_type'])||'Other')}<br>Gallons discharged: ${esc(gallons)}<br><details><summary>Incident report</summary><small>${esc(pick(a,['INCIDENT_REPORT'])||'Not reported')}</small></details></div>`}).join('');return`Matched incidents: ${matches.length}${details}${matches.length?'':'<br>No incidents matched the selected period.'}`}
-function render(){markers.clearLayers();const sf=$('statusFilter').value,tf=$('typeFilter').value,ifilt=$('incidentFilter').value,q=$('search').value.toLowerCase();let visible=0,linked=0;facilities.forEach(f=>{const a=attrs(f),name=String(pick(a,['FACILITY_NAME','NAME','FACILITY'])),id=facilityId(a),status=String(pick(a,['FACILITY_STATUS','STATUS'])),type=String(pick(a,['FACILITY_TYPE','PROGRAM','TYPE'])),matches=incidents.length?incidentMatches(f):[],match=matches.length>0,county=countyOf(f);if(match)linked++;if(sf!=='all'&&status!==sf||tf!=='all'&&type!==tf||ifilt==='yes'&&!match||ifilt==='no'&&match||selectedCounty&&county!==selectedCounty||q&&!(`${name} ${id} ${JSON.stringify(a)}`).toLowerCase().includes(q))return;const[pLat,pLon]=coordinates(f);if(!Number.isFinite(pLat)||!Number.isFinite(pLon))return;visible++;const marker=L.circleMarker([pLat,pLon],{radius:match?6:4,color:match?'#d94a38':'#167d8d',fillOpacity:.75}).bindPopup(`<b>${esc(name||'Wastewater facility')}</b><br>County: ${esc(county)}<br>${incidentPopup(matches)}`);marker.addTo(markers)});$('kFacilities').textContent=facilities.length.toLocaleString();$('kActive').textContent=facilities.filter(f=>/active|^a$/i.test(String(pick(attrs(f),['FACILITY_STATUS','STATUS'])))).length.toLocaleString();$('kIncidents').textContent=incidents.length.toLocaleString();$('kLinked').textContent=linked.toLocaleString();$('statusMsg').textContent=`Showing ${visible.toLocaleString()} of ${facilities.length.toLocaleString()} facilities. ${incidents.length?`Loaded ${incidents.length.toLocaleString()} incidents for the selected period.`:'Select a period to load incidents.'}`}
-async function loadIncidents(){const mode=$('periodMode').value,start=mode==='all'?Math.min(...incidentFiles):Number($('yearFilter').value),end=mode==='all'?Math.max(...incidentFiles):mode==='range'?Number($('endYearFilter').value):start;$('statusMsg').textContent='Querying incident records';const response=await fetch(`/api/incidents?start=${Math.min(start,end)}&end=${Math.max(start,end)}`);if(!response.ok)throw Error('The incident API is unavailable. Start the dashboard with: python scripts\\server.py');const data=await response.json();incidents=data.features||[];rebuildIncidentIndex();updateAnalysis();render()}
-function populateYears(){const years=incidentFiles;const options=years.map(y=>`<option value="${y}">${y}</option>`).join('');$('yearFilter').innerHTML=options;$('endYearFilter').innerHTML=options;$('yearFilter').value=years[years.length-1];$('endYearFilter').value=years[years.length-1]}
-async function loadData(){try{const r=await fetch('data/fl_wastewater_facilities.geojson');if(!r.ok)throw Error('Could not read facility GeoJSON');const data=await r.json();facilities=data.features||[];populateFilters();chart('statusChart',[],[],'Facilities');const statuses={};facilities.forEach(f=>{const s=String(pick(attrs(f),['FACILITY_STATUS','STATUS'])||'Not specified');statuses[s]=(statuses[s]||0)+1});chart('statusChart',Object.keys(statuses),Object.values(statuses),'Facilities');const types={};facilities.forEach(f=>{const t=String(pick(attrs(f),['FACILITY_TYPE','PROGRAM','TYPE'])||'Not specified');types[t]=(types[t]||0)+1});chart('typeChart',Object.keys(types).slice(0,12),Object.values(types).slice(0,12),'Facilities');const points=facilities.map(coordinates).filter(p=>p.every(Number.isFinite));if(points.length)map.fitBounds(L.latLngBounds(points).pad(.05));render();$('statusMsg').textContent=`Loaded ${facilities.length.toLocaleString()} facilities. Select a period to load incident records.`}catch(e){$('statusMsg').textContent='Could not load facilities: '+e.message}}
-async function init(){try{const summary=await (await fetch('/api/summary')).json();yearSummary=summary.years;countySummary=summary.counties;incidentFiles=yearSummary.map(x=>x.year);populateYears();chart('yearChart',yearSummary.map(x=>x.year),yearSummary.map(x=>x.incidents),'All incidents');chart('floodYearChart',yearSummary.map(x=>x.year),yearSummary.map(x=>x.flooding),'Flood-related incidents');await loadData()}catch(e){$('statusMsg').textContent='Could not initialize dashboard: '+e.message}}
-$('periodMode').onchange=()=>{$('endYearLabel').hidden=$('periodMode').value!=='range';if($('periodMode').value==='all')loadIncidents().catch(e=>$('statusMsg').textContent=e.message)};['yearFilter','endYearFilter'].forEach(id=>$(id).onchange=()=>loadIncidents().catch(e=>$('statusMsg').textContent=e.message));['statusFilter','typeFilter','incidentFilter','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',render));$('reset').onclick=()=>{selectedCounty='';$('statusFilter').value='all';$('typeFilter').value='all';$('incidentFilter').value='all';$('search').value='';render();updateAnalysis()};init();
-</script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Florida Wastewater & Flood Impact Explorer</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      :root {
+        --navy: #17324d;
+        --teal: #167d8d;
+        --bg: #f3f6f8;
+        --card: #fff;
+        --muted: #637381;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          Segoe UI,
+          sans-serif;
+        background: var(--bg);
+        color: #17212b;
+      }
+      .top {
+        background: var(--navy);
+        color: #fff;
+        padding: 20px 24px;
+      }
+      .top h1 {
+        margin: 0 0 5px;
+        font-size: 23px;
+      }
+      .top p {
+        margin: 0;
+        color: #dbe6ee;
+      }
+      .wrap {
+        padding: 18px;
+        max-width: 1600px;
+        margin: auto;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid #dce4ea;
+        border-radius: 10px;
+        padding: 14px;
+        min-width: 0;
+      }
+      .metric {
+        font-size: 25px;
+        font-weight: 700;
+        color: var(--navy);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+        gap: 14px;
+      }
+      .mapcard {
+        padding: 0;
+        overflow: hidden;
+      }
+      #map {
+        height: 620px;
+        width: 100%;
+      }
+      .maphead {
+        padding: 14px 16px;
+        border-bottom: 1px solid #e2e8ee;
+      }
+      .incident-details {
+        margin: 14px;
+      }
+      .incident-details h3 {
+        margin: 0 0 8px;
+        color: var(--navy);
+        font-size: 17px;
+      }
+      .incident-record {
+        border-top: 1px solid #e2e8ee;
+        margin-top: 12px;
+        padding-top: 12px;
+      }
+      .incident-record p {
+        margin: 6px 0 0;
+        white-space: pre-wrap;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .incident-toolbar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: end;
+        padding: 12px 16px;
+        border-bottom: 1px solid #e2e8ee;
+        background: #f8fafb;
+      }
+      .below-map-controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: end;
+        margin: 14px;
+        padding: 12px;
+        border: 1px solid #dce4ea;
+        border-radius: 8px;
+        background: #fbfcfd;
+      }
+      .controls label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      select,
+      button,
+      input {
+        font: inherit;
+        padding: 7px 9px;
+        border: 1px solid #c8d3dc;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .chart {
+        height: 230px;
+      }
+      .side {
+        display: grid;
+        gap: 14px;
+        align-content: start;
+      }
+      .status {
+        font-size: 12px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: #edf5f8;
+        color: #23465b;
+        margin-top: 8px;
+      }
+      .btn {
+        cursor: pointer;
+        background: #eaf2f6;
+      }
+      .legend {
+        font-size: 12px;
+      }
+      .dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        margin-right: 5px;
+      }
+      .foot {
+        margin-top: 14px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .county-list {
+        max-height: 230px;
+        overflow: auto;
+        padding: 0;
+        margin: 8px 0;
+        list-style: none;
+      }
+      .county-list button {
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid #edf1f3;
+        border-radius: 0;
+        background: #fff;
+        cursor: pointer;
+      }
+      .county-list button:hover,
+      .county-list button.selected {
+        background: #e8f3f5;
+        color: var(--navy);
+        font-weight: 600;
+      }
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        #map {
+          height: 520px;
+        }
+      }
+      @media (max-width: 500px) {
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+        .wrap {
+          padding: 9px;
+        }
+        .top {
+          padding: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>Florida Wastewater Infrastructure & Flood Impact Explorer</h1>
+      <p>
+        Facilities load first. Select a year or range to load pollution records
+        and analyze county patterns.
+      </p>
+    </header>
+    <main class="wrap">
+      <div class="grid">
+        <div class="card">
+          <div class="muted">Facilities loaded</div>
+          <div id="kFacilities" class="metric">—</div>
+          <small class="muted">Local FDEP WAFR GeoJSON</small>
+        </div>
+        <div class="card">
+          <div class="muted">Active facilities</div>
+          <div id="kActive" class="metric">—</div>
+          <small class="muted">Based on source status</small>
+        </div>
+        <div class="card">
+          <div class="muted">Incidents loaded</div>
+          <div id="kIncidents" class="metric">0</div>
+          <small class="muted">Selected time period</small>
+        </div>
+        <div class="card">
+          <div class="muted">Incident-linked facilities</div>
+          <div id="kLinked" class="metric">0</div>
+          <small class="muted">Name or location match</small>
+        </div>
+      </div>
+      <div class="layout">
+        <section class="card mapcard">
+          <div class="maphead">
+            <b>Florida facility map</b>
+            <div class="status" id="statusMsg">
+              Loading facilities first; incident records are not loaded yet.
+            </div>
+            <div class="legend">
+              <span class="dot" style="background: #808080"></span
+              >Unmatched facility&nbsp;&nbsp;<span
+                class="dot"
+                style="background: #d94a38"
+              ></span
+              >Facility matched to selected incident period
+            </div>
+          </div>
+          <div class="incident-toolbar" aria-label="Incident period controls">
+            <b>Incident taskbar</b>
+            <label
+              >Incident period<br /><select id="periodMode">
+                <option value="year">Single year</option>
+                <option value="range">Year range</option>
+                <option value="all">All years</option>
+              </select></label
+            ><label id="yearLabel"
+              >Year<br /><select id="yearFilter"></select></label
+            ><label id="endYearLabel" hidden
+              >End year<br /><select id="endYearFilter"></select
+            ></label>
+          </div>
+          <div id="map"></div>
+          <div class="below-map-controls" aria-label="Map filters">
+            <label
+              >Facility status<br /><select id="statusFilter">
+                <option value="all">All available statuses</option>
+              </select></label
+            ><label
+              >Facility type<br /><select id="typeFilter">
+                <option value="all">All types</option>
+              </select></label
+            ><label
+              >Incidents<br /><select id="incidentFilter">
+                <option value="all">All facilities</option>
+                <option value="yes">Only incident-linked</option>
+                <option value="no">No matched incident</option>
+              </select></label
+            ><label
+              >Search facility<br /><input
+                id="search"
+                placeholder="Name or ID" /></label
+            ><button class="btn" id="reset">Reset</button>
+          </div>
+          <div class="card incident-details" id="incidentDetails">
+            <h3>Facility incident information</h3>
+            <p class="muted">
+              Click a facility marker to display its incident type, gallons
+              discharged, and report.
+            </p>
+          </div>
+        </section>
+        <aside class="side">
+          <div class="card">
+            <b>County incidents</b>
+            <p class="muted">
+              Click a county to filter the map and inspect its incident profile.
+            </p>
+            <ul id="countyList" class="county-list"></ul>
+            <div class="chart"><canvas id="countyChart"></canvas></div>
+          </div>
+          <div class="card">
+            <b>Flood-related incidents</b>
+            <div class="chart"><canvas id="floodYearChart"></canvas></div>
+            <small class="muted"
+              >Text-derived counts for hurricanes, flooding, storm surge, and
+              heavy rainfall.</small
+            >
+          </div>
+          <div class="card">
+            <b>Overall incidents</b>
+            <div class="chart"><canvas id="yearChart"></canvas></div>
+            <small class="muted"
+              >All available years are preloaded; this chart does not change
+              with the selected period.</small
+            >
+          </div>
+          <div class="card">
+            <b>County clusters</b>
+            <div class="chart"><canvas id="clusterChart"></canvas></div>
+            <small class="muted"
+              >High-incident counties; high-capacity counties; and high
+              incident-rate counties. These are exploratory groups, not
+              predictions.</small
+            >
+          </div>
+          <div class="card">
+            <b>Facilities by status</b>
+            <div class="chart"><canvas id="statusChart"></canvas></div>
+            <small class="muted"
+              >A = active, X = inactive, T = temporary, U = unknown, C =
+              closed.</small
+            >
+          </div>
+          <div class="card">
+            <b>Facility type key</b>
+            <p class="muted">
+              CBP = Combined/centralized basin; DW = domestic wastewater; IW =
+              industrial wastewater; AFO = animal feeding operation; RAF =
+              reclaimed-water facility; UIC = underground injection control; RES
+              = reuse; PET = petroleum-related; CFO = concentrated feeding
+              operation; ISW = industrial solid waste; REU = reuse-related.
+              Labels come from FDEP.
+            </p>
+            <div class="chart"><canvas id="typeChart"></canvas></div>
+          </div>
+        </aside>
+      </div>
+      <div class="card" style="margin-top: 14px">
+        <b>Selected county interpretation</b>
+        <p id="countyInfo" class="muted">
+          Select an incident period, then click a county. The analysis reports
+          facilities, incidents, facility types, and an exploratory cluster.
+        </p>
+      </div>
+      <div class="foot">
+        Map tiles © OpenStreetMap contributors. The map is locked to Florida.
+        Pollution records cover the selected period. These are public notices,
+        not proof of flooding or causation.
+      </div>
+    </main>
+    <script>
+      const floridaBounds = L.latLngBounds([
+          [24.3, -87.7],
+          [31.2, -79.5],
+        ]),
+        map = L.map("map", {
+          maxBounds: floridaBounds,
+          maxBoundsViscosity: 1,
+          minZoom: 6,
+        }).fitBounds(floridaBounds);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+      let facilities = [],
+        incidents = [],
+        markers = L.layerGroup().addTo(map),
+        charts = {},
+        incidentFiles = [],
+        selectedCounty = "",
+        incidentIndex = { ids: new Map(), names: new Map(), cells: new Map() },
+        yearSummary = [],
+        countySummary = [];
+      const $ = (id) => document.getElementById(id);
+      function pick(o, terms) {
+        const keys = Object.keys(o || {});
+        for (const t of terms) {
+          const k =
+            keys.find((x) => x.toLowerCase() === t.toLowerCase()) ||
+            keys.find((x) => x.toLowerCase().includes(t.toLowerCase()));
+          if (k && o[k] !== null && o[k] !== undefined && o[k] !== "")
+            return o[k];
+        }
+        return "";
+      }
+      function esc(v) {
+        return String(v ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      }
+      function attrs(f) {
+        return f.properties || f.attributes || f;
+      }
+      function nameKey(v) {
+        return String(v || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "");
+      }
+      function facilityId(a) {
+        return String(
+          pick(a, [
+            "FACILITY_ID",
+            "WAFR_ID",
+            "FACILITYID",
+            "NPDES_ID",
+            "PERMIT_NUMBER",
+            "PERMIT_NO",
+          ]),
+        )
+          .trim()
+          .toLowerCase();
+      }
+      function coordinates(f) {
+        const g = f.geometry || {};
+        if (g.type === "Point" && Array.isArray(g.coordinates))
+          return [Number(g.coordinates[1]), Number(g.coordinates[0])];
+        const a = attrs(f);
+        return [
+          Number(pick(a, ["LATITUDE", "LAT", "Y"])),
+          Number(pick(a, ["LONGITUDE", "LON", "LONG", "X"])),
+        ];
+      }
+      function yearOf(i) {
+        const d = pick(attrs(i), [
+          "DATE_TIME_OF_REPORT",
+          "INCIDENT_DATE",
+          "DATE",
+          "EVENT_DATE",
+        ]);
+        const n = Number(d);
+        return Number.isFinite(n) && n > 100000000
+          ? new Date(n).getFullYear()
+          : new Date(d).getFullYear();
+      }
+      function countyOf(v) {
+        return String(
+          pick(attrs(v), ["COUNTY_NAME", "COUNTY", "AFFECTED_COUNTIES"]) ||
+            "Unknown",
+        )
+          .split(/[;,]/)[0]
+          .trim()
+          .replace(/\s+County$/i, "");
+      }
+      function chart(id, labels, data, label) {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart($(id), {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              { label: label || "Count", data, backgroundColor: "#167d8d" },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+      }
+      function populateFilters() {
+        const a = facilities.map(attrs),
+          statuses = [
+            ...new Set(
+              a
+                .map((x) =>
+                  String(pick(x, ["FACILITY_STATUS", "STATUS"])).trim(),
+                )
+                .filter(Boolean),
+            ),
+          ].sort(),
+          types = [
+            ...new Set(
+              a
+                .map((x) =>
+                  String(pick(x, ["FACILITY_TYPE", "PROGRAM", "TYPE"])).trim(),
+                )
+                .filter(Boolean),
+            ),
+          ].sort();
+        $("statusFilter").innerHTML =
+          '<option value="all">All available statuses</option>' +
+          statuses.map((x) => `<option>${esc(x)}</option>`).join("");
+        $("typeFilter").innerHTML =
+          '<option value="all">All types</option>' +
+          types.map((x) => `<option>${esc(x)}</option>`).join("");
+      }
+      function cellKey(lat, lon) {
+        return `${Math.floor(lat / 0.01)},${Math.floor(lon / 0.01)}`;
+      }
+      function rebuildIncidentIndex() {
+        const ids = new Map(),
+          names = new Map(),
+          cells = new Map();
+        incidents.forEach((i) => {
+          const a = attrs(i),
+            id = facilityId(a),
+            name = nameKey(pick(a, ["FACILITY_NAME", "NAME", "FACILITY"])),
+            p = coordinates(i);
+          if (id) ids.set(id, (ids.get(id) || []).concat(i));
+          if (name) names.set(name, (names.get(name) || []).concat(i));
+          if (p.every(Number.isFinite)) {
+            const key = cellKey(p[0], p[1]);
+            cells.set(key, (cells.get(key) || []).concat(i));
+          }
+        });
+        incidentIndex = { ids, names, cells };
+      }
+      function incidentMatches(f) {
+        if (!incidents.length) return [];
+        const a = attrs(f),
+          id = facilityId(a),
+          name = nameKey(pick(a, ["FACILITY_NAME", "NAME", "FACILITY"])),
+          p = coordinates(f),
+          candidates = new Set();
+        (incidentIndex.ids.get(id) || []).forEach((i) => candidates.add(i));
+        (incidentIndex.names.get(name) || []).forEach((i) => candidates.add(i));
+        if (p.every(Number.isFinite)) {
+          const row = Math.floor(p[0] / 0.01),
+            col = Math.floor(p[1] / 0.01);
+          for (let r = row - 1; r <= row + 1; r++)
+            for (let c = col - 1; c <= col + 1; c++)
+              (incidentIndex.cells.get(`${r},${c}`) || []).forEach((i) =>
+                candidates.add(i),
+              );
+        }
+        return [...candidates].filter((i) => {
+          const b = attrs(i),
+            iid = facilityId(b),
+            iname = nameKey(pick(b, ["FACILITY_NAME", "NAME", "FACILITY"]));
+          if ((id && iid && id === iid) || (name && iname && name === iname))
+            return true;
+          const q = coordinates(i);
+          return (
+            p.every(Number.isFinite) &&
+            q.every(Number.isFinite) &&
+            Math.abs(p[0] - q[0]) < 0.005 &&
+            Math.abs(p[1] - q[1]) < 0.005
+          );
+        });
+      }
+      let facilityCountyStats = null;
+      function countyStats() {
+        if (!facilityCountyStats) {
+          facilityCountyStats = {};
+          facilities.forEach((f) => {
+            const c = countyOf(f);
+            if (!facilityCountyStats[c])
+              facilityCountyStats[c] = {
+                county: c,
+                facilities: 0,
+                incidents: 0,
+                types: {},
+              };
+            const s = facilityCountyStats[c];
+            s.facilities++;
+            const t = String(
+              pick(attrs(f), ["FACILITY_TYPE", "PROGRAM", "TYPE"]) || "Unknown",
+            );
+            s.types[t] = (s.types[t] || 0) + 1;
+          });
+        }
+        const stats = Object.fromEntries(
+          Object.entries(facilityCountyStats).map(([k, v]) => [
+            k,
+            { ...v, incidents: 0, types: { ...v.types } },
+          ]),
+        );
+        incidents.forEach((i) => {
+          const c = countyOf(i);
+          if (!stats[c])
+            stats[c] = { county: c, facilities: 0, incidents: 0, types: {} };
+          stats[c].incidents++;
+        });
+        return Object.values(stats)
+          .map((s) => {
+            s.rate = s.facilities ? s.incidents / s.facilities : 0;
+            return s;
+          })
+          .filter((s) => s.county && s.county !== "Unknown");
+      }
+      function clusters(stats) {
+        const points = stats.map((s) => [s.incidents, s.facilities, s.rate]),
+          centers = [
+            points[0] || [0, 0, 0],
+            points[Math.floor(points.length / 2)] || [0, 0, 0],
+            points[points.length - 1] || [0, 0, 0],
+          ],
+          labels = [];
+        for (let pass = 0; pass < 8; pass++) {
+          const groups = [[], [], []];
+          points.forEach((p, i) => {
+            let b = 0,
+              d = Infinity;
+            centers.forEach((c, j) => {
+              const x =
+                (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2;
+              if (x < d) {
+                d = x;
+                b = j;
+              }
+            });
+            labels[i] = b;
+            groups[b].push(p);
+          });
+          groups.forEach((g, j) => {
+            if (g.length)
+              centers[j] = g[0].map(
+                (_, k) => g.reduce((sum, p) => sum + p[k], 0) / g.length,
+              );
+          });
+        }
+        return stats.map((s, i) => ({ ...s, cluster: labels[i] + 1 }));
+      }
+      function clusterLabels(stats) {
+        const metrics = [
+          ["incidents", "High incident count"],
+          ["facilities", "Many facilities"],
+          ["rate", "High incident rate"],
+        ];
+        const averages = [1, 2, 3].map((n) => {
+          const group = stats.filter((s) => s.cluster === n);
+          if (!group.length) return [0, 0, 0];
+          return metrics.map(([key]) =>
+            group.reduce((sum, s) => sum + s[key], 0) / group.length,
+          );
+        });
+        const normalized = averages.map((clusterAverages) =>
+          clusterAverages.map((value, metricIndex) => {
+            const values = averages.map((row) => row[metricIndex]);
+            const mean =
+              values.reduce((sum, item) => sum + item, 0) / values.length;
+            const variance =
+              values.reduce((sum, item) => sum + (item - mean) ** 2, 0) /
+              values.length;
+            const standardDeviation = Math.sqrt(variance);
+            return standardDeviation
+              ? (value - mean) / standardDeviation
+              : 0;
+          }),
+        );
+        const permutations = [
+          [0, 1, 2],
+          [0, 2, 1],
+          [1, 0, 2],
+          [1, 2, 0],
+          [2, 0, 1],
+          [2, 1, 0],
+        ];
+        let best = permutations[0],
+          bestScore = -Infinity;
+        permutations.forEach((assignment) => {
+          const score = assignment.reduce(
+            (sum, metricIndex, clusterIndex) =>
+              sum + normalized[clusterIndex][metricIndex],
+            0,
+          );
+          if (score > bestScore) {
+            bestScore = score;
+            best = assignment;
+          }
+        });
+        return best.map((metricIndex, clusterIndex) =>
+          stats.some((s) => s.cluster === clusterIndex + 1)
+            ? metrics[metricIndex][1]
+            : `Cluster ${clusterIndex + 1}`,
+        );
+      }
+      function updateAnalysis() {
+        const stats = clusters(countyStats()),
+          ordered = [...stats].sort((a, b) => b.incidents - a.incidents),
+          labels = clusterLabels(stats);
+        $("countyList").innerHTML = ordered
+          .map(
+            (s) =>
+              `<li><button data-county="${esc(s.county)}" class="${s.county === selectedCounty ? "selected" : ""}">${esc(s.county)} — ${s.incidents} incidents / ${s.facilities} facilities</button></li>`,
+          )
+          .join("");
+        document.querySelectorAll("[data-county]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              selectedCounty = b.dataset.county;
+              updateAnalysis();
+              render();
+            }),
+        );
+        const top = ordered.slice(0, 12);
+        chart(
+          "countyChart",
+          top.map((s) => s.county),
+          top.map((s) => s.incidents),
+          "Incidents",
+        );
+        const counts = [1, 2, 3].map(
+          (n) => stats.filter((s) => s.cluster === n).length,
+        );
+        chart("clusterChart", labels, counts, "Counties");
+        const s = stats.find((x) => x.county === selectedCounty);
+        $("countyInfo").textContent = s
+          ? `${s.county}: ${s.facilities} facilities, ${s.incidents} incidents, ${s.rate.toFixed(2)} incidents per facility, exploratory group: ${labels[s.cluster - 1]}. Facility types: ${
+              Object.entries(s.types)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 4)
+                .map((x) => `${x[0]} (${x[1]})`)
+                .join(", ") || "not available"
+            }.`
+          : "Select a county from the list to inspect its profile.";
+      }
+      function showIncidentDetails(facility, matches) {
+        const a = attrs(facility);
+        const name =
+          pick(a, ["FACILITY_NAME", "NAME", "FACILITY"]) ||
+          "Wastewater facility";
+        const county = countyOf(facility);
+        const records = matches.length
+          .map((i) => {
+            const incident = attrs(i),
+              g = pick(incident, ["gallons_discharged"]),
+              gallons =
+                g === ""
+                  ? "Not reported"
+                  : `${Number(g).toLocaleString()} gallons`;
+            return `<div class="incident-record"><b>${esc(pick(incident, ["INCIDENT_NAME"]) || "Unnamed incident")}</b><br><b>Incident type:</b> ${esc(pick(incident, ["incident_type"]) || "Other")}<br><b>Gallons discharged:</b> ${esc(gallons)}<p>${esc(pick(incident, ["INCIDENT_REPORT"]) || "Report not available.")}</p></div>`;
+          })
+          .join("");
+        $("incidentDetails").innerHTML = `
+          <h3>${esc(name)}</h3>
+          <div class="muted">County: ${esc(county)} · Matched incidents: ${matches.length}</div>
+          ${records || '<p class="muted">No incidents matched the selected period.</p>'}
+        `;
+      }
+      function clearIncidentDetails() {
+        $("incidentDetails").innerHTML = `
+          <h3>Facility incident information</h3>
+          <p class="muted">
+            Click a facility marker to display its incident type, gallons
+            discharged, and report.
+          </p>
+        `;
+      }
+      function render() {
+        markers.clearLayers();
+        clearIncidentDetails();
+        const sf = $("statusFilter").value,
+          tf = $("typeFilter").value,
+          ifilt = $("incidentFilter").value,
+          q = $("search").value.toLowerCase();
+        let visible = 0,
+          linked = 0;
+        facilities.forEach((f) => {
+          const a = attrs(f),
+            name = String(pick(a, ["FACILITY_NAME", "NAME", "FACILITY"])),
+            id = facilityId(a),
+            status = String(pick(a, ["FACILITY_STATUS", "STATUS"])),
+            type = String(pick(a, ["FACILITY_TYPE", "PROGRAM", "TYPE"])),
+            matches = incidents.length ? incidentMatches(f) : [],
+            match = matches.length > 0,
+            county = countyOf(f);
+          if (match) linked++;
+          if (
+            (sf !== "all" && status !== sf) ||
+            (tf !== "all" && type !== tf) ||
+            (ifilt === "yes" && !match) ||
+            (ifilt === "no" && match) ||
+            (selectedCounty && county !== selectedCounty) ||
+            (q &&
+              !`${name} ${id} ${JSON.stringify(a)}`.toLowerCase().includes(q))
+          )
+            return;
+          const [pLat, pLon] = coordinates(f);
+          if (!Number.isFinite(pLat) || !Number.isFinite(pLon)) return;
+          visible++;
+          const marker = L.circleMarker([pLat, pLon], {
+            radius: match ? 6 : 4,
+            color: match ? "#d94a38" : "#808080",
+            fillOpacity: 0.75,
+          }).bindPopup(
+            `<b>${esc(name || "Wastewater facility")}</b><br>County: ${esc(county)}<br>Matched incidents: ${matches.length}<br><small>Incident details are shown below the map.</small>`,
+          );
+          marker.on("click", () => showIncidentDetails(f, matches));
+          marker.addTo(markers);
+        });
+        $("kFacilities").textContent = facilities.length.toLocaleString();
+        $("kActive").textContent = facilities
+          .filter((f) =>
+            /active|^a$/i.test(
+              String(pick(attrs(f), ["FACILITY_STATUS", "STATUS"])),
+            ),
+          )
+          .length.toLocaleString();
+        $("kIncidents").textContent = incidents.length.toLocaleString();
+        $("kLinked").textContent = linked.toLocaleString();
+        $("statusMsg").textContent =
+          `Showing ${visible.toLocaleString()} of ${facilities.length.toLocaleString()} facilities. ${incidents.length ? `Loaded ${incidents.length.toLocaleString()} incidents for the selected period.` : "Select a period to load incidents."}`;
+      }
+      async function loadIncidents() {
+        const mode = $("periodMode").value,
+          start =
+            mode === "all"
+              ? Math.min(...incidentFiles)
+              : Number($("yearFilter").value),
+          end =
+            mode === "all"
+              ? Math.max(...incidentFiles)
+              : mode === "range"
+                ? Number($("endYearFilter").value)
+                : start;
+        $("statusMsg").textContent = "Querying incident records";
+        const response = await fetch(
+          `/api/incidents?start=${Math.min(start, end)}&end=${Math.max(start, end)}`,
+        );
+        if (!response.ok)
+          throw Error(
+            "The incident API is unavailable. Start the dashboard with: python scripts\\server.py",
+          );
+        const data = await response.json();
+        incidents = data.features || [];
+        rebuildIncidentIndex();
+        updateAnalysis();
+        render();
+      }
+      function populateYears() {
+        const years = incidentFiles;
+        const options = years
+          .map((y) => `<option value="${y}">${y}</option>`)
+          .join("");
+        $("yearFilter").innerHTML = options;
+        $("endYearFilter").innerHTML = options;
+        $("yearFilter").value = years[years.length - 1];
+        $("endYearFilter").value = years[years.length - 1];
+      }
+      async function loadData() {
+        try {
+          const r = await fetch("data/fl_wastewater_facilities.geojson");
+          if (!r.ok) throw Error("Could not read facility GeoJSON");
+          const data = await r.json();
+          facilities = data.features || [];
+          populateFilters();
+          chart("statusChart", [], [], "Facilities");
+          const statuses = {};
+          facilities.forEach((f) => {
+            const s = String(
+              pick(attrs(f), ["FACILITY_STATUS", "STATUS"]) || "Not specified",
+            );
+            statuses[s] = (statuses[s] || 0) + 1;
+          });
+          chart(
+            "statusChart",
+            Object.keys(statuses),
+            Object.values(statuses),
+            "Facilities",
+          );
+          const types = {};
+          facilities.forEach((f) => {
+            const t = String(
+              pick(attrs(f), ["FACILITY_TYPE", "PROGRAM", "TYPE"]) ||
+                "Not specified",
+            );
+            types[t] = (types[t] || 0) + 1;
+          });
+          chart(
+            "typeChart",
+            Object.keys(types).slice(0, 12),
+            Object.values(types).slice(0, 12),
+            "Facilities",
+          );
+          const points = facilities
+            .map(coordinates)
+            .filter((p) => p.every(Number.isFinite));
+          if (points.length) map.fitBounds(L.latLngBounds(points).pad(0.05));
+          render();
+          $("statusMsg").textContent =
+            `Loaded ${facilities.length.toLocaleString()} facilities. Select a period to load incident records.`;
+        } catch (e) {
+          $("statusMsg").textContent =
+            "Could not load facilities: " + e.message;
+        }
+      }
+      async function init() {
+        try {
+          const summary = await (await fetch("/api/summary")).json();
+          yearSummary = summary.years;
+          countySummary = summary.counties;
+          incidentFiles = yearSummary.map((x) => x.year);
+          populateYears();
+          chart(
+            "yearChart",
+            yearSummary.map((x) => x.year),
+            yearSummary.map((x) => x.incidents),
+            "All incidents",
+          );
+          chart(
+            "floodYearChart",
+            yearSummary.map((x) => x.year),
+            yearSummary.map((x) => x.flooding),
+            "Flood-related incidents",
+          );
+          await loadData();
+        } catch (e) {
+          $("statusMsg").textContent =
+            "Could not initialize dashboard: " + e.message;
+        }
+      }
+      $("periodMode").onchange = () => {
+        $("endYearLabel").hidden = $("periodMode").value !== "range";
+        if ($("periodMode").value === "all")
+          loadIncidents().catch(
+            (e) => ($("statusMsg").textContent = e.message),
+          );
+      };
+      ["yearFilter", "endYearFilter"].forEach(
+        (id) =>
+          ($(id).onchange = () =>
+            loadIncidents().catch(
+              (e) => ($("statusMsg").textContent = e.message),
+            )),
+      );
+      ["statusFilter", "typeFilter", "incidentFilter", "search"].forEach((id) =>
+        $(id).addEventListener(id === "search" ? "input" : "change", render),
+      );
+      $("reset").onclick = () => {
+        selectedCounty = "";
+        $("statusFilter").value = "all";
+        $("typeFilter").value = "all";
+        $("incidentFilter").value = "all";
+        $("search").value = "";
+        render();
+        updateAnalysis();
+      };
+      init();
+    </script>
+  </body>
+</html>
