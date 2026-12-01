@@ -1199,10 +1199,7 @@
         const analysis = clusters(countyStats()),
           stats = analysis.stats,
           ordered = [...stats].sort((a, b) => b.incidents - a.incidents),
-          summaries = analysis.summaries,
-          summaryByCluster = new Map(
-            summaries.map((summary) => [summary.cluster, summary]),
-          );
+          summaries = analysis.summaries;
         clusterCountyFilter =
           selectedCluster === null
             ? null
@@ -1261,32 +1258,30 @@
               ? `Showing the ${clusterCountyFilter.size} counties in Cluster ${selectedCluster} on the map. Use Reset to clear.`
               : `No counties are assigned to Cluster ${selectedCluster} for the selected period.`;
         const unmatchedMessage = unmatchedAffectedCountyNames.size
-          ? ` Unmatched affected-county names: ${[...unmatchedAffectedCountyNames]
+          ? `<div>Unmatched affected-county names: ${[...unmatchedAffectedCountyNames]
               .map(esc)
-              .join(", ")}.`
+              .join(", ")}.</div>`
+          : "";
+        const excludedMessage = analysis.excludedCount
+          ? `<div>${analysis.excludedCount} counties were excluded because required data or an incident rate was unavailable.</div>`
           : "";
         $("clusterSummary").innerHTML = analysis.valid
-          ? `<div>Counties analyzed: ${analysis.eligibleCount} of ${stats.length}. Clusters compare reported incident counts, facility counts, and incidents per facility.</div>${summaries
+          ? `${summaries
               .map(
                 (summary) =>
                   `<div class="cluster-overview"><strong>Average per county:</strong> ${summary.average.incidents.toFixed(2)} incidents; ${summary.average.facilities.toFixed(2)} facilities; ${summary.average.rate.toFixed(3)} incidents per facility.</div>`,
               )
-              .join("")}<div>Not included: ${analysis.excludedCount} counties (undefined incident rate or missing data).${unmatchedMessage}</div>`
-          : `County clustering is unavailable: ${esc(analysis.message)} ${analysis.eligibleCount} eligible counties; ${analysis.excludedCount} excluded.${unmatchedMessage}`;
+              .join("")}${excludedMessage}${unmatchedMessage}`
+          : `County clusters are unavailable for the selected data.${unmatchedMessage}`;
         if (undatedIncidentCount)
           $("clusterSummary").innerHTML += `<div>Source records excluded from year-filtered analysis because their report date is missing or invalid: ${undatedIncidentCount}.</div>`;
         $("silhouetteSummary").textContent =
           analysis.valid && Number.isFinite(analysis.silhouette)
-            ? `Average silhouette coefficient: ${analysis.silhouette.toFixed(3)}. Values near 1 indicate compact, well-separated groups; values near 0 indicate overlap; negative values may indicate poor assignment. This is exploratory validation, not evidence of causation or predictive accuracy.`
-            : "Silhouette score unavailable because the eligible data cannot support a valid multi-cluster comparison.";
+            ? `Cluster separation (silhouette): ${analysis.silhouette.toFixed(3)}. Higher values generally indicate clearer separation; this score is exploratory, not predictive.`
+            : "Cluster separation score is unavailable for the selected data.";
         const s = stats.find((x) => x.county === selectedCounty);
-        const clusterSummary = s && summaryByCluster.get(s.cluster);
         $("countyInfo").innerHTML = s
-          ? `<h3 class="county-profile-title">${esc(s.county)}</h3><div class="cluster-overview"><strong>Incident count:</strong> ${s.incidents}</div><div class="cluster-overview"><strong>Facility count:</strong> ${s.facilities}</div><div class="cluster-overview"><strong>Incidents per facility:</strong> ${Number.isFinite(s.rate) ? s.rate.toFixed(3) : "Not available (zero facilities)"}</div><div class="cluster-overview"><strong>Assigned cluster:</strong> ${clusterSummary ? `Cluster ${s.cluster} — ${esc(clusterSummary.label)}` : "No assignment (incident rate is undefined or clustering is unavailable)"}</div><div class="cluster-overview"><strong>Cluster average characteristics:</strong> ${
-              clusterSummary
-                ? `${clusterSummary.average.incidents.toFixed(2)} incidents, ${clusterSummary.average.facilities.toFixed(2)} facilities, and ${clusterSummary.average.rate.toFixed(3)} incidents per facility (${clusterSummary.count} counties)`
-                : "Not available"
-            }</div><div class="cluster-overview"><strong>Facility types:</strong> ${
+          ? `<h3 class="county-profile-title">${esc(s.county)}</h3><div class="cluster-overview"><strong>Incident count:</strong> ${s.incidents}</div><div class="cluster-overview"><strong>Facility count:</strong> ${s.facilities}</div><div class="cluster-overview"><strong>Incidents per facility:</strong> ${Number.isFinite(s.rate) ? s.rate.toFixed(3) : "Not available (zero facilities)"}</div><div class="cluster-overview"><strong>Assigned cluster:</strong> ${s.cluster ? `Cluster ${s.cluster}` : "No assignment (incident rate is undefined or clustering is unavailable)"}</div><div class="cluster-overview"><strong>Facility types:</strong> ${
               Object.entries(s.types)
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 4)
@@ -1379,8 +1374,7 @@
         $("incidentDetails").innerHTML = `
           <h3>Facility incident information</h3>
           <p class="muted">
-            Click a facility marker to display its incident type, gallons
-            discharged, and report date/time in Eastern time.
+            Click a facility marker to reveal more information about its incidents.
           </p>
         `;
       }
