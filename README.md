@@ -28,7 +28,7 @@ County summaries and clusters are exploratory. Each incident is attributed to ea
 
 1. **Collect source data.** `scripts/download_data.py` downloads the FDEP WAFR wastewater facility inventory and PNP reports from the rolling ten-year period at download time. It saves GeoJSON layers and a CSV export of the incident records.
 2. **Prepare records.** The downloader adds a text-derived primary incident type and an estimated discharged-gallons value when the report text supports one. The gallon estimate can be missing and should not be treated as a verified measurement.
-3. **Serve local data.** `scripts/server.py` builds or refreshes a local SQLite database from the incident CSV and serves the dashboard and small JSON API. The API filters incidents by year so the browser does not need to load the full archive.
+3. **Build static assets.** `scripts/build_pages_data.py` creates the compact GeoJSON and summary JSON files the dashboard loads. The same script runs during GitHub Pages deployment; no Python API or server-side database is needed by the published site.
 4. **Explore the dashboard.** `index.html` displays the facility and incident map, filters, charts, county summaries, and preliminary facility-to-incident matches.
 5. **Generate exploratory figures.** `scripts/make_plots.py` creates facility location, status, and type charts from the downloaded facility inventory.
 
@@ -51,18 +51,19 @@ python -m pip install -r requirements.txt
 
 ```powershell
 python scripts/download_data.py
-python scripts/make_plots.py
-python scripts/server.py
+python scripts/build_pages_data.py
+python -m http.server 8000
 ```
 
-Open <http://localhost:8000>. Keep the server terminal open while using the dashboard; stop it with Ctrl+C. If port 8000 is occupied, choose another port:
+Open <http://localhost:8000>. Keep the terminal open while using the dashboard; stop the server with Ctrl+C. The dashboard is static and can be served by any web server. Opening `index.html` directly with a `file://` URL is not supported because browsers restrict local data requests.
 
-```powershell
-$env:DASHBOARD_PORT="8001"
-python scripts/server.py
-```
+Run `python scripts/make_plots.py` if you also want the exploratory PNG charts. `scripts/server.py` remains available for the local SQLite API, but the dashboard does not depend on it.
 
-Then open <http://localhost:8001>. Serve the dashboard over HTTP rather than opening `index.html` with a `file://` URL, since the browser needs to load local GeoJSON and API data.
+## Publish on GitHub Pages
+
+The workflow in `.github/workflows/pages.yml` builds and deploys the site when changes are pushed to `main`, or when started manually from the Actions tab. It downloads the current public FDEP datasets, creates static data assets, and publishes them with `index.html`; the downloaded source data and generated assets remain out of Git.
+
+To enable deployment, open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. After the first successful workflow run, the Pages URL appears in the workflow's deployment environment. The dashboard uses relative asset paths, so it works at the repository's `github.io` project URL as well as a local static server.
 
 ## Repository structure
 
@@ -72,14 +73,17 @@ fl_wastewater_dashboard/
 ├── plots/                # Exploratory facility charts
 ├── scripts/
 │   ├── download_data.py  # FDEP data downloader and text enrichment
+│   ├── build_pages_data.py  # Static GeoJSON and summary generation
 │   ├── make_plots.py     # Static facility plots
-│   └── server.py         # Local HTTP server and SQLite API
+│   └── server.py         # Optional local SQLite API
+├── .github/workflows/
+│   └── pages.yml         # GitHub Pages build and deployment
 ├── index.html            # Interactive Leaflet dashboard
 ├── requirements.txt      # Python dependencies
 └── README.md
 ```
 
-Downloaded datasets and generated plots are excluded from Git. Run the downloader after cloning to create the local data files needed by the dashboard.
+Downloaded datasets, generated static assets, and generated plots are excluded from Git. Run the downloader and `build_pages_data.py` after cloning to create the local files needed by the dashboard. The Pages workflow generates and publishes these assets during deployment.
 
 ## Dashboard features
 
@@ -113,7 +117,3 @@ Further analysis would benefit from validated incident labels, consistent facili
 - [FDEP WAFR ArcGIS layer](https://ags.dep.state.fl.us/arcgis/rest/services/OpenData/WAFR/MapServer/3)
 - [FDEP Public Notice of Pollution information](https://floridadep.gov/water/industrial-wastewater/content/public-notice-pollution)
 - Map tiles © OpenStreetMap contributors. Follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when deploying or scaling the dashboard.
-
-## Presentation planning files
-
-Local planning outlines are available as `docs/poster-outline.md` and `docs/slideshow-outline.md`. Both files are listed in `.gitignore` and are intentionally not included in Git pushes.

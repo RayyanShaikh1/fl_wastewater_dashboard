@@ -553,6 +553,7 @@
       let facilities = [],
         incidents = [],
         periodIncidents = [],
+        incidentFeaturesByYear = new Map(),
         markers = L.layerGroup().addTo(map),
         charts = {},
         incidentFiles = [],
@@ -1443,15 +1444,26 @@
                 ? Number($("endYearFilter").value)
                 : start;
         $("statusMsg").hidden = true;
-        const response = await fetch(
-          `/api/incidents?start=${Math.min(start, end)}&end=${Math.max(start, end)}`,
-        );
-        if (!response.ok)
-          throw Error(
-            "The incident API is unavailable. Start the dashboard with: python scripts\\server.py",
+        const firstYear = Math.min(start, end),
+          lastYear = Math.max(start, end),
+          years = incidentFiles.filter(
+            (year) => year >= firstYear && year <= lastYear,
           );
-        const data = await response.json();
-        periodIncidents = data.features || [];
+        const featuresByYear = await Promise.all(
+          years.map(async (year) => {
+            if (!incidentFeaturesByYear.has(year)) {
+              const response = await fetch(
+                `data/pages/incidents-${year}.geojson`,
+              );
+              if (!response.ok)
+                throw Error(`Could not read incident data for ${year}.`);
+              const data = await response.json();
+              incidentFeaturesByYear.set(year, data.features || []);
+            }
+            return incidentFeaturesByYear.get(year);
+          }),
+        );
+        periodIncidents = featuresByYear.flat();
         applyIncidentScope();
       }
       function populateYears() {
@@ -1466,7 +1478,7 @@
       }
       async function loadData() {
         try {
-          const r = await fetch("data/fl_wastewater_facilities.geojson");
+          const r = await fetch("data/pages/facilities.geojson");
           if (!r.ok) throw Error("Could not read facility GeoJSON");
           const data = await r.json();
           facilities = data.features || [];
@@ -1517,7 +1529,10 @@
       }
       async function init() {
         try {
-          const summary = await (await fetch("/api/summary")).json();
+          const summaryResponse = await fetch("data/pages/summary.json");
+          if (!summaryResponse.ok)
+            throw Error("Could not read the published incident summary.");
+          const summary = await summaryResponse.json();
           yearSummary = summary.years;
           undatedIncidentCount = Number(summary.undated_records || 0);
           incidentFiles = yearSummary.map((x) => x.year);
