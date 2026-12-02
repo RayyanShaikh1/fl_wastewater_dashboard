@@ -1,229 +1,119 @@
-# Florida Wastewater Infrastructure & Flood Impact Dashboard
+# Florida Wastewater Facilities and Flood-Related Incident Explorer
 
-An interactive Leaflet dashboard for exploring Florida wastewater facilities and
-the last ten years of FDEP Public Notice of Pollution (PNP) records. The dashboard displays
-facility locations, source attributes, filters, charts, and preliminary
-facility-to-incident matches.
+An interactive dashboard for exploring wastewater facility locations and recent Florida Department of Environmental Protection (FDEP) Public Notice of Pollution (PNP) reports. The project brings together a facility inventory, incident reports, and exploratory county-level summaries in a local web application.
 
-## Requirements
+## Introduction
+
+Wastewater facilities and public incident reports are published in separate datasets and do not always share consistent names, identifiers, or locations. This project provides a way to examine those sources together, explore reported incidents over time, and identify possible facility-to-incident matches for further investigation.
+
+The dashboard is descriptive and exploratory. PNP records are not a complete spill archive, text labels are not verified causes, and a nearby or matched report does not establish that a facility caused an incident or was affected by flooding.
+
+## Objectives
+
+- Map Florida wastewater facilities alongside geocoded PNP records.
+- Explore incident counts by year, report type, county, and selected time period.
+- Summarize facility inventory characteristics and exploratory county groups.
+- Make potential facility-to-incident matches easier to inspect without presenting them as confirmed impacts.
+- Keep the dashboard usable with a local data snapshot rather than loading the full incident archive in the browser.
+
+## Findings
+
+The current local snapshot contains **16,677 PNP records** and **2,713 wastewater facility records**. The facility inventory contains 2,706 distinct facility IDs; some IDs appear in more than one county in the source data.
+
+Incident categories are assigned from report text using an ordered, single-label keyword classifier. In this snapshot, it assigns 2,905 records to Sewer overflow, 997 to Wastewater spill, 1,548 to Hurricane / tropical storm, 1,350 to Flooding, 5 to Storm surge, and 454 to Heavy rainfall. The dashboard's broader text-derived filters therefore include 3,902 wastewater-specific records and 3,357 flood-related records. These are counts of assigned labels, not confirmed wastewater or flood impacts.
+
+County summaries and clusters are exploratory. Each incident is attributed to each distinct county named in its `AFFECTED_COUNTIES` field, so summing county totals can count the same record more than once. Facility totals are based on distinct IDs within each source-listed county. K-means groups eligible counties using standardized incident counts, facility counts, and incidents per facility; the groups describe patterns in these measures and do not predict risk or establish causation.
+
+## Approach and workflow
+
+1. **Collect source data.** `scripts/download_data.py` downloads the FDEP WAFR wastewater facility inventory and PNP reports from the rolling ten-year period at download time. It saves GeoJSON layers and a CSV export of the incident records.
+2. **Prepare records.** The downloader adds a text-derived primary incident type and an estimated discharged-gallons value when the report text supports one. The gallon estimate can be missing and should not be treated as a verified measurement.
+3. **Serve local data.** `scripts/server.py` builds or refreshes a local SQLite database from the incident CSV and serves the dashboard and small JSON API. The API filters incidents by year so the browser does not need to load the full archive.
+4. **Explore the dashboard.** `index.html` displays the facility and incident map, filters, charts, county summaries, and preliminary facility-to-incident matches.
+5. **Generate exploratory figures.** `scripts/make_plots.py` creates facility location, status, and type charts from the downloaded facility inventory.
+
+## Getting started
+
+### Requirements
 
 - Python 3.10 or newer
-- Internet access when downloading data and loading OpenStreetMap tiles
+- Internet access to download source data and load OpenStreetMap tiles
 
-Install the Python dependencies:
+### Install dependencies
+
+From the project directory:
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-## Getting started
-
-From the project folder:
+### Download data and start the dashboard
 
 ```powershell
 python scripts/download_data.py
 python scripts/make_plots.py
-python scripts\server.py
+python scripts/server.py
 ```
 
-Open <http://localhost:8000> in a browser. Use `server.py`, not
-`python -m http.server`, because the dashboard uses its SQLite incident API.
-Keep the server terminal open while using the dashboard. A `KeyboardInterrupt`
-message means the server was stopped with Ctrl+C; it is not a data-loading
-error. If port 8000 is already in use, run:
+Open <http://localhost:8000>. Keep the server terminal open while using the dashboard; stop it with Ctrl+C. If port 8000 is occupied, choose another port:
 
 ```powershell
 $env:DASHBOARD_PORT="8001"
-python scripts\server.py
+python scripts/server.py
 ```
 
-Then open <http://localhost:8001>.
+Then open <http://localhost:8001>. Serve the dashboard over HTTP rather than opening `index.html` with a `file://` URL, since the browser needs to load local GeoJSON and API data.
 
-The dashboard must be served over HTTP. Opening `index.html` directly with a
-`file://` URL can prevent the browser from reading the local GeoJSON files.
+## Repository structure
 
-## Project files
+```text
+fl_wastewater_dashboard/
+├── data/                 # Downloaded data and generated SQLite database
+├── plots/                # Exploratory facility charts
+├── scripts/
+│   ├── download_data.py  # FDEP data downloader and text enrichment
+│   ├── make_plots.py     # Static facility plots
+│   └── server.py         # Local HTTP server and SQLite API
+├── index.html            # Interactive Leaflet dashboard
+├── requirements.txt      # Python dependencies
+└── README.md
+```
 
-- `index.html` — dashboard UI and client-side map, filtering, charts, and
-  incident matching. It loads facilities first and requests selected incidents
-  from the API.
-- `scripts/server.py` — local standard-library HTTP server and SQLite API.
-  It builds `data/incidents.sqlite3` from `data/fdep_pnp_10y.csv` on first
-  start or after the CSV changes. `/api/summary` returns compact
-  all-years counts; `/api/incidents` returns only the selected period and
-  only fields needed by the dashboard.
-- `scripts/download_data.py` — downloads the FDEP WAFR facility layer and the
-  PNP "All" layer filtered server-side to the last ten years as GeoJSON plus
-  an inspectable `data/fdep_pnp_10y.csv`. Requests specify only the fields
-  used by the dashboard; the script does not create facility CSV or yearly
-  partition files. Set `PNP_YEARS` before running to use a different number
-  of years. The incident export adds text-derived `incident_type` and
-  `gallons_discharged` columns; gallons are estimates parsed from discharge,
-  spill, release, loss, and overflow wording and may be blank when the report
-  does not provide a reliable value.
-- `scripts/make_plots.py` — creates exploratory PNG charts from the facility
-  CSV.
-- `data/` — downloaded facility and incident data used by the dashboard.
-- `plots/` — generated exploratory charts.
-- `requirements.txt` — Python dependencies.
+Downloaded datasets and generated plots are excluded from Git. Run the downloader after cloning to create the local data files needed by the dashboard.
 
-Downloaded datasets and generated plots are ignored by Git. A fresh checkout
-must run `download_data.py` before the dashboard can display map data.
+## Dashboard features
 
-## Local data used by the dashboard
+- Facility and incident mapping with filters for year, report type, and county cluster.
+- Incident totals by year and text-classified flood-related totals.
+- Facility-to-incident matching by shared facility/permit identifier, normalized name, or proximity within 0.5 km, in that order.
+- County summaries and exploratory K-means clusters based on incident count, facility count, and incidents per facility.
+- Facility inventory charts for location, status, and type.
 
-At startup, `index.html` loads:
+Matches are candidates for review, not confirmed facility impacts. County cluster membership is descriptive and depends on the selected incident scope and period.
 
-- `data/fl_wastewater_facilities.geojson` — FDEP WAFR wastewater facilities.
-- `data/incidents.sqlite3` — indexed local incident database used by the API.
-- `data/fdep_pnp_10y.csv` — incident source used by the local API, including
-  longitude and latitude columns.
-- `data/fdep_pnp_10y.geojson` — matching spatial export retained for data
-  inspection and compatibility with the downloader.
+## Limitations
 
-The dashboard no longer loads the live facility ArcGIS service and does not
-require an incident CSV upload. The local files are generated by
-`download_data.py`.
+- PNP records are public notices and should not be treated as a complete record of wastewater spills or sanitary sewer overflows.
+- The downloaded PNP data is a rolling snapshot. Rerun the downloader periodically to refresh it.
+- The incident classifier checks keyword rules in a fixed order and saves only the first matching type. A report that mentions multiple conditions will not necessarily appear in every related filter.
+- County attribution follows names in the source report and may assign a single record to multiple counties.
+- Facility and incident names, identifiers, and coordinates can differ. Approximate matches need manual validation.
+- The data does not reliably establish flood exposure, duration, magnitude, facility capacity impacts, or verified facility-impact outcomes. The project does not make causal claims or provide a validated prediction model.
+- Static facility location plots are coordinate scatter plots, not county boundary maps.
 
-## Incident matching
+## Conclusion and next steps
 
-Facility-to-incident matching is preliminary. For each facility, the dashboard
-checks the following in order:
+The dashboard combines two public FDEP data sources in a practical local interface for examining wastewater facility locations and reported incidents. Its counts, text categories, matches, and county clusters can help guide investigation, but they are not evidence of causation or confirmed flood damage.
 
-1. A shared facility or permit identifier.
-2. A normalized facility name, ignoring case, spaces, and punctuation.
-3. Coordinates within 0.5 kilometers when identifiers or names do not match.
+Further analysis would benefit from validated incident labels, consistent facility identifiers, and reliable measures of flood exposure and facility impact. Those data should be established before attempting predictive modeling.
 
-The map popup reports the number of matching incidents; the scrollable panel
-below the map shows up to three reports at a time, including the report
-timestamp converted to Florida Eastern time, with EST or EDT shown according
-to the report date. Narrative start/end times are not displayed.
-Each visible report is fully expanded. Facility filters and the reset button
-are grouped with the incident controls above the map; selecting all years
-hides the year selector. Clicking a county-cluster bar filters the map to that
-cluster's counties, and Reset clears the cluster filter.
-A match is an indication for investigation, not proof that the incident was
-caused by the facility or by flooding.
+## Data sources and acknowledgements
 
-## Data limitations
-
-The downloader uses FDEP's PNP "All" layer with a server-side
-`DATE_TIME_OF_REPORT` filter. It retrieves the last ten years at download time;
-rerun the downloader periodically to keep the local snapshot current. PNP
-records are public notices and should not be treated as a complete wastewater
-spill or SSO archive.
-
-The browser never loads the ten-year archive directly. SQLite filters by year
-on the server using an indexed `year` column. This is intentionally a small
-Python API rather than Angular: Angular would add a build pipeline and would
-not improve the expensive data access operation, which belongs on the backend.
-
-## Dashboard charts and analysis
-
-- **Facilities by status/type** describe the current WAFR inventory, not
-  historical incidents. Their charts appear below the facility incident
-  reports.
-- **Incidents by year** is preloaded from SQLite and always shows all
-  available years. It is independent of the selected year/range filter.
-- **Flood-related incidents by year** counts incidents classified from report
-  text as hurricanes/tropical storms, flooding, storm surge, or heavy
-  rainfall. This is an exploratory text classification, not a verified
-  flood-impact determination.
-- **Incident scope** filters on one text-derived primary `incident_type` per
-  record. `Wastewater-specific` combines Sewer overflow and Wastewater spill;
-  `Flood-related` combines Hurricane / tropical storm, Flooding, Storm surge,
-  and Heavy rainfall. Flooding is one type in that umbrella, not a synonym for
-  it. Selecting a named type such as Flooding or Sewer overflow filters to that
-  exact primary label. The category definitions in the dashboard describe the
-  keyword rules; they are not verified causes or impacts.
-- The supplied 16,677-record CSV has no blank incident types because `Other`
-  is the classifier fallback, so the empty `Unclassified` option was removed.
-  Primary-type counts are: Other 8,446; Sewer overflow 2,905; Wastewater spill
-  997; Hurricane / tropical storm 1,548; Flooding 1,350; Storm surge 5; Heavy
-  rainfall 454; and Oil / chemical spill 972. Thus every remaining exact type
-  has records. In this snapshot the two broad filters contain 3,902
-  wastewater-specific and 3,357 flood-related records, respectively.
-- The current text classifier checks keyword rules in order and stores only
-  the first matching primary type. Specific primary types are exclusive;
-  umbrella filters intentionally include their member types, and All overlaps
-  every scope. This describes assigned labels, not real events: a report about
-  a hurricane and sewer overflow receives the first matching primary type and
-  may not appear in both umbrellas. Ideally, validated secondary tags would
-  allow an incident to be both wastewater-related and flood-related; the source
-  data does not provide those tags, so the dashboard does not infer them.
-  Scope and year/range filters recalculate county statistics and clustering.
-- **County incident groups** attribute each source record to every distinct
-  county in `AFFECTED_COUNTIES`, split on commas or semicolons and matched to
-  facility GeoJSON county names. A record is counted at most once per county;
-  counts across counties can exceed the source record count. Source `OBJECTID`
-  is the incident record identifier. Repeated `INCIDENT_NUMBER` values are
-  retained because they can identify multiple reports; the identifier alone
-  is not a duplicate criterion.
-- **Facility counts** use distinct `FACILITY_ID` values within each county in
-  `fl_wastewater_facilities.geojson`, never incident records. Repeated IDs
-  within a county count once. When the GeoJSON assigns one ID to more than one
-  county, it remains attributed to each source-listed county because the
-  available data does not establish a better county assignment.
-- **County clusters** are exploratory K-means (K=3) on incident count,
-  facility count, and incidents per facility. Features are z-score
-  standardized over eligible counties; the dashboard runs 20 seeded
-  K-means++ initializations, selects the lowest-inertia result, and allows up
-  to 300 iterations. Counties without a defined rate (including zero
-  facilities) are excluded rather than given an artificial zero rate.
-  Descriptions compare each cluster's averages across all three standardized
-  features: cluster means below -0.25 SD are described as lower, above +0.25 SD
-  as higher, and otherwise near-average. The displayed average silhouette
-  coefficient summarizes cluster separation/compactness in standardized
-  space; it does not establish causation or predictive accuracy.
-
-The supplied incident CSV has 16,677 records and 16,677 distinct `OBJECTID`
-values. It has 12,922 distinct non-null `INCIDENT_NUMBER` values; 524
-non-null identifier groups contain 1,331 records. Another 2,948 records have
-no incident number, so counting missing values as duplicated identifiers
-would yield 4,279 rows but would not identify duplicate incidents. Six groups
-(12 records) match on incident name, facility, affected counties, timestamp,
-and incident type; these records are also retained because source `OBJECTID`
-is unique and field equality alone is not a validated duplicate rule.
-
-The facility GeoJSON contains 2,713 records with 2,706 distinct
-`FACILITY_ID` values. Seven IDs recur; four repeats have the same county and
-are removed from that county's count, while three IDs are listed under two
-counties and are kept in each listed county. Thus, per-county unique counts
-sum to 2,709, not 2,706. This retains the source's county attribution without
-inventing a spatial assignment.
-
-The current data does not reliably provide flood duration, flood magnitude,
-capacity impact, or a complete facility-impact outcome. Those fields should be
-added and validated before fitting the planned binomial/logistic prediction
-model.
-
-### Quick-reference keys
-
-- Facility status: `A` active, `X` inactive, `T` temporary, `U` unknown, and
-  `C` closed. These are source values from FDEP.
-- Facility type: `DW` domestic wastewater, `IW` industrial wastewater, `CBP`
-  combined/centralized basin, `AFO` animal feeding operation, `RAF`
-  reclaimed-water facility, `UIC` underground injection control, `RES` reuse,
-  `PET` petroleum-related, `CFO` concentrated feeding operation, `ISW`
-  industrial solid waste, and `REU` reuse-related. Source classifications can
-  overlap and should be confirmed against FDEP metadata.
-
-The WAFR layer is an inventory of facility locations and attributes. A mapped
-facility does not imply that a spill occurred. Facility names, coordinates, and
-identifiers can differ between FDEP and incident records, so approximate
-matches require validation.
-
-The dashboard does not infer flood causation. Flood exposure, reported cause,
-and inferred cause should remain separate fields in any research dataset.
-
-## Data sources
-
-- [FDEP WAFR facility metadata](https://geodata.dep.state.fl.us/datasets/FDEP::wastewater-facility-regulation-wafr-wastewater-facilities/about)
+- [FDEP WAFR wastewater facility metadata](https://geodata.dep.state.fl.us/datasets/FDEP::wastewater-facility-regulation-wafr-wastewater-facilities/about)
 - [FDEP WAFR ArcGIS layer](https://ags.dep.state.fl.us/arcgis/rest/services/OpenData/WAFR/MapServer/3)
 - [FDEP Public Notice of Pollution information](https://floridadep.gov/water/industrial-wastewater/content/public-notice-pollution)
-- [FEMA National Flood Hazard Layer](https://www.fema.gov/flood-maps/national-flood-hazard-layer)
-- [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/)
+- Map tiles © OpenStreetMap contributors. Follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when deploying or scaling the dashboard.
 
-OpenStreetMap attribution is displayed in the map. Follow the
-[OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
-when deploying or scaling the dashboard.
+## Presentation planning files
+
+Local planning outlines are available as `docs/poster-outline.md` and `docs/slideshow-outline.md`. Both files are listed in `.gitignore` and are intentionally not included in Git pushes.
