@@ -1,4 +1,5 @@
 # Florida Wastewater Facilities and Flood-Related Incident Explorer
+https://rayyanshaikh1.github.io/fl_wastewater_dashboard/
 
 An interactive dashboard for exploring wastewater facility locations and recent Florida Department of Environmental Protection (FDEP) Public Notice of Pollution (PNP) reports. The project brings together a facility inventory, incident reports, and exploratory county-level summaries in a local web application.
 
@@ -31,39 +32,6 @@ County summaries and clusters are exploratory. Each incident is attributed to ea
 3. **Build static assets.** `scripts/build_pages_data.py` creates the compact GeoJSON and summary JSON files the dashboard loads. The same script runs during GitHub Pages deployment; no Python API or server-side database is needed by the published site.
 4. **Explore the dashboard.** `index.html` displays the facility and incident map, filters, charts, county summaries, and preliminary facility-to-incident matches.
 5. **Generate exploratory figures.** `scripts/make_plots.py` creates facility location, status, and type charts from the downloaded facility inventory.
-
-## Getting started
-
-### Requirements
-
-- Python 3.10 or newer
-- Internet access to download source data and load OpenStreetMap tiles
-
-### Install dependencies
-
-From the project directory:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-### Download data and start the dashboard
-
-```powershell
-python scripts/download_data.py
-python scripts/build_pages_data.py
-python -m http.server 8000
-```
-
-Open <http://localhost:8000>. Keep the terminal open while using the dashboard; stop the server with Ctrl+C. The dashboard is static and can be served by any web server. Opening `index.html` directly with a `file://` URL is not supported because browsers restrict local data requests.
-
-Run `python scripts/make_plots.py` if you also want the exploratory PNG charts. `scripts/server.py` remains available for the local SQLite API, but the dashboard does not depend on it.
-
-## Publish on GitHub Pages
-
-The workflow in `.github/workflows/pages.yml` builds and deploys the site when changes are pushed to `main`, or when started manually from the Actions tab. It downloads the current public FDEP datasets, creates static data assets, and publishes them with `index.html`; the downloaded source data and generated assets remain out of Git.
-
-To enable deployment, open the repository's **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. After the first successful workflow run, the Pages URL appears in the workflow's deployment environment. The dashboard uses relative asset paths, so it works at the repository's `github.io` project URL as well as a local static server.
 
 ## Repository structure
 
