@@ -113,7 +113,3 @@ Further analysis would benefit from validated incident labels, consistent facili
 - [FDEP WAFR ArcGIS layer](https://ags.dep.state.fl.us/arcgis/rest/services/OpenData/WAFR/MapServer/3)
 - [FDEP Public Notice of Pollution information](https://floridadep.gov/water/industrial-wastewater/content/public-notice-pollution)
 - Map tiles © OpenStreetMap contributors. Follow the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when deploying or scaling the dashboard.
-
-## Presentation planning files
-
-Local planning outlines are available as `docs/poster-outline.md` and `docs/slideshow-outline.md`. Both files are listed in `.gitignore` and are intentionally not included in Git pushes.
