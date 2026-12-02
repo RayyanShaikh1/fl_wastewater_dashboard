@@ -32,9 +32,16 @@
         color: #17212b;
       }
       .top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 20px;
         background: var(--navy);
         color: #fff;
         padding: 20px 24px;
+      }
+      .top-copy {
+        min-width: 0;
       }
       .top h1 {
         margin: 0 0 5px;
@@ -43,6 +50,26 @@
       .top p {
         margin: 0;
         color: #dbe6ee;
+      }
+      .github-link {
+        display: grid;
+        flex: 0 0 auto;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+      }
+      .github-link:hover {
+        background: rgb(255 255 255 / 12%);
+      }
+      .github-link:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 3px;
+      }
+      .github-link img {
+        width: 27px;
+        height: 27px;
+        filter: brightness(0) invert(1);
       }
       .wrap {
         padding: 18px;
@@ -290,12 +317,27 @@
   </head>
   <body>
     <header class="top">
-      <h1>Florida Wastewater Infrastructure & Flood Impact Explorer</h1>
-      <p>
-        Explore Florida wastewater facilities and their reported pollution
-        incidents. Filter by incident type, year, county, facility status, and
-        facility type. Click a facility marker to view its incident details.
-      </p>
+      <div class="top-copy">
+        <h1>Florida Wastewater Infrastructure & Flood Impact Explorer</h1>
+        <p>
+          Explore Florida wastewater facilities and their reported pollution
+          incidents. Filter by incident type, year, county, facility status, and
+          facility type. Click a facility marker to view its incident details.
+        </p>
+      </div>
+      <a
+        class="github-link"
+        href="https://github.com/RayyanShaikh1/fl_wastewater_dashboard"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="View this project on GitHub"
+        title="View this project on GitHub"
+      >
+        <img
+          src="https://github.githubassets.com/favicons/favicon.svg"
+          alt=""
+        />
+      </a>
     </header>
     <main class="wrap">
       <div class="grid">
